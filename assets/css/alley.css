@@ -61,6 +61,27 @@ button { font: inherit; color: inherit; }
 .a-pop small { display: block; font-size: 1rem; text-align: center; color: var(--dim); }
 @keyframes a-pop { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 -40px; } }
 
+/* 狙いの印。狙ったゾンビの胸に出す。位置は main.js が transform で毎フレーム渡す */
+.a-reticle {
+  position: fixed; left: 0; top: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border: 2px solid rgba(255, 90, 74, 0.9); border-radius: 50%;
+  pointer-events: none;
+}
+.a-reticle::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+  border-radius: 50%; background: rgba(255, 90, 74, 0.95);
+}
+.a-reticle__in { position: absolute; inset: 0; border-radius: 50%; animation: a-lock 0.18s ease-out; }
+@keyframes a-lock { from { box-shadow: 0 0 0 22px rgba(255, 90, 74, 0.5); } to { box-shadow: 0 0 0 0 rgba(255, 90, 74, 0); } }
+
+/* ライフが残り一つ。縁が心音に合わせて赤く脈打つ */
+.a-danger {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(120, 0, 0, 0.6) 100%);
+}
+.a-danger.is-beat { animation: a-beat 0.9s ease-out; }
+@keyframes a-beat { 0% { opacity: 0.2; } 12% { opacity: 1; } 30% { opacity: 0.5; } 42% { opacity: 0.85; } 100% { opacity: 0.2; } }
+
 /* 攻撃を受けたときの赤い縁 */
 .a-hurt {
   position: fixed; inset: 0; pointer-events: none; opacity: 0;
@@ -84,6 +105,9 @@ button { font: inherit; color: inherit; }
 .a-life i { display: inline-block; width: 0.95em; height: 0.95em; border-radius: 50%; background: #c8322a; box-shadow: inset 0 -2px 0 rgba(0,0,0,0.35); }
 .a-life i.is-empty { background: transparent; box-shadow: inset 0 0 0 2px rgba(200, 50, 42, 0.5); }
 .a-gauge { display: inline-block; width: 8rem; height: 0.6rem; vertical-align: middle; background: rgba(255, 255, 255, 0.12); border-radius: 3px; overflow: hidden; }
+.a-hud__streak { font-size: 1.1rem; min-width: 5.5em; color: var(--near); }
+.a-hud__streak.is-up { animation: a-streak 0.25s ease-out; }
+@keyframes a-streak { from { scale: 1.35; } to { scale: 1; } }
 .a-gauge__fill { display: block; height: 100%; width: 0; background: var(--near); transition: width 0.25s; }
 
 .a-cue {
@@ -109,6 +133,8 @@ button { font: inherit; color: inherit; }
 .a-pick button { background: transparent; border: 0; padding: 0.5em 1.3em; cursor: pointer; color: var(--dim); }
 .a-pick button[aria-checked="true"] { background: rgba(255, 255, 255, 0.14); color: var(--fg); }
 .a-pick--s button { padding: 0.35em 1em; font-size: 0.9rem; }
+.a-level { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+.a-level__note { margin: 0; font-size: 0.85rem; color: var(--dim); }
 .a-view-set { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; justify-content: center; color: var(--dim); font-size: 0.9rem; }
 .a-view-set__k + .a-pick { margin-right: 1rem; }
 .a-start {
@@ -124,6 +150,8 @@ button { font: inherit; color: inherit; }
 .a-credit { position: fixed; bottom: 0.6rem; left: 0; right: 0; margin: 0; padding: 0 2rem; line-height: 1.7; font-size: 0.75rem; color: rgba(236, 230, 218, 0.45); }
 .a-credit a { color: inherit; }
 .a-total { margin: 0; font-size: 3.4rem; }
+.a-best { margin: -0.6rem 0 0; color: var(--dim); }
+.a-best.is-new { color: var(--near); }
 .a-rows { display: grid; grid-template-columns: auto auto; gap: 0.3rem 2rem; margin: 0; }
 .a-rows dt { color: var(--dim); text-align: right; }
 .a-rows dd { margin: 0; text-align: left; }

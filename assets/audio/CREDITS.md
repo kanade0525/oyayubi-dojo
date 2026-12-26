@@ -11,7 +11,7 @@ CC0 なので表記の義務は無いが、出所を残す。切り出し方（�
   → `shot1`〜`shot3`（Walther PPQ、`Walther PPQ/X_39P.wav`）、`shot4`・`shot5`（1911、`1911/A_42P.wav`）
 - **gun reload sounds** CC0
   https://opengameart.org/content/gun-reload-sounds
-  → `dry`（`gunreload1.wav` の小さな «カチッ» 一つ）
+  → `dry`（`gunreload1.wav` の小さな «カチッ» 一つ）、`reload`（`gunreload1.wav` を丸ごと）
 - **zombie moans**（Darsycho）CC0
   https://opengameart.org/content/zombie-moans
   → `moan1`〜`moan4`・`growl1`・`growl2`（`darsycho__zombie-moans_0.ogg` を区切った）
@@ -31,4 +31,6 @@ CC0 なので表記の義務は無いが、出所を残す。切り出し方（�
 ## 手を加えたこと
 
 一つの声部にまとめ、山を -1dB に揃え、終わりを消していく形にした。声と背景は標本化の周波数を下げた。
-路地の壁の響き（残響）と、ライフが戻る・場所が変わる合図の音は、ページの中で合成している（録音ではない）。
+路地の壁の響き（残響）と、次の音はページの中で合成している（録音ではない）：銃声に重ねる低い «ドン»、
+薬莢が跳ねる音、狙いを決めた・外した音、ライフが残り一つのときの心音、ライフが戻る・場所が変わる・路地を抜けた・倒れたときの合図。
+銃声は、山を丸めてそのあとの響きを持ち上げる飽和（tanh の曲線）を通して鳴らしている。

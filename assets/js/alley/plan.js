@@ -105,3 +105,33 @@ export const WAVES = [
   { count: 6, alive: 3, gapMs: 1300, approachMs: 6000, len: [4, 8] },
   { count: 7, alive: 4, gapMs: 1200, approachMs: 6000, len: [5, 10] },
 ];
+
+/**
+ * 難しさ（こちらで決めた）。上の WAVES と数値そのままが «むずかしい»。«ふつう» を既定にする。
+ * 本家にも難しさの選択はあるが（Easy / Normal / Hard など）、何をどれだけ変えるかの数値は見つからなかった。
+ *   note      … タイトル画面で、選んだ難しさの下に出す説明
+ *   lifeStart … 始めのライフ（最大は LIFE_MAX のまま）
+ *   slow      … 歩いてくる時間（approachMs）に掛ける倍率。大きいほどゆっくり。出てくる間（gapMs）にも半分だけ効かせる
+ *   aliveMax  … 同時に出ている数の上限（波の alive とこの小さい方）
+ *   lenMax    … 語の字数の上限。帯の下限も lenMax - 2 までに下げる（帯が狭くなりすぎて語が足りなくならないように）
+ *   knock     … 正しく一打当てるたびに押し戻す近さ（p）。撃たれてよろめく。0 なら押し戻さない
+ *   recoil    … 攻撃のあとに下がる所（RECOIL_P の代わり）。小さいほど遠くまで下がる
+ */
+export const DIFFICULTY = {
+  easy: { label: 'やさしい', note: 'ライフ五つ・ゆっくり迫る・短い語・同時に二体まで', lifeStart: 5, slow: 1.5, aliveMax: 2, lenMax: 5, knock: 0.02, recoil: 0.45 },
+  normal: { label: 'ふつう', note: 'ライフ三つ・少しゆっくり迫る・同時に三体まで', lifeStart: 3, slow: 1.4, aliveMax: 3, lenMax: 8, knock: 0.015, recoil: 0.6 },
+  hard: { label: 'むずかしい', note: 'ライフ三つ・撃ってもひるまない・長い語・同時に四体まで', lifeStart: LIFE_START, slow: 1, aliveMax: Infinity, lenMax: Infinity, knock: 0, recoil: RECOIL_P },
+};
+
+/** 難しさの波。WAVES に DIFFICULTY の倍率と上限を当てる */
+export function wavesFor(level) {
+  const d = DIFFICULTY[level];
+  if (!d) throw new Error(`難しさ «${level}» は DIFFICULTY に無い`);
+  return WAVES.map((w) => ({
+    count: w.count,
+    alive: Math.min(w.alive, d.aliveMax),
+    gapMs: Math.round(w.gapMs * (1 + (d.slow - 1) / 2)),
+    approachMs: Math.round(w.approachMs * d.slow),
+    len: [Math.min(w.len[0], d.lenMax - 2), Math.min(w.len[1], d.lenMax)],
+  }));
+}

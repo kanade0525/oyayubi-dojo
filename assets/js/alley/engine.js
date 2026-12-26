@@ -6,9 +6,10 @@
 //   ここが返す state と events を見て動くだけで、ゲームの決まりを持たない。
 //
 // ゲームの決まり（数値と出典は plan.js）
-//   - 路地を奥へ進みながら WAVES の回数だけ迎え撃つ。波のあいだは ADVANCE_MS かけて次の場所へ歩く
+//   - 路地を奥へ進みながら波（難しさごとの wavesFor）の回数だけ迎え撃つ。波のあいだは ADVANCE_MS かけて次の場所へ歩く
 //   - ゾンビは出てから approachMs かけて攻撃する所まで来る（近さ p: 0 → 1）。p が 1 になったら攻撃し、
-//     ATTACK_HIT_MS 後にライフが 1 減る。攻撃が終わると RECOIL_P まで下がって、また迫ってくる
+//     ATTACK_HIT_MS 後にライフが 1 減る。攻撃が終わると難しさの recoil まで下がって、また迫ってくる
+//   - 正しく一打当てるたびに、難しさの knock だけ押し戻す（撃たれてよろめく。«むずかしい» は 0）
 //   - 狙い：固定していなければ、打った字で始まる語のゾンビのうち一番近いものに固定する。どれにも合わなければミス。
 //     固定中は、その語の次の字だけが正解。違う字・シフト不発はミスで、字は進まない
 //   - 同時に出ているゾンビの語は、先頭の字が重ならないように選ぶ（先頭の一字で狙いが一つに決まるように）
@@ -24,8 +25,8 @@
 import { tierOf } from '../meter.js';
 import { keyFor } from '../game/engine.js';
 import {
-  LIFE_START, LIFE_MAX, GAUGE_MAX, GAUGE_FULL_AT_MAX, gaugeGain, GRADES, GRADE_BONUS, ACCURACY_BONUS,
-  killPoints, ATTACK_HIT_MS, ATTACK_MS, RECOIL_P, WARN_P, NEAR_P, ADVANCE_MS, WAVES,
+  LIFE_MAX, GAUGE_MAX, GAUGE_FULL_AT_MAX, gaugeGain, GRADES, GRADE_BONUS, ACCURACY_BONUS,
+  killPoints, ATTACK_HIT_MS, ATTACK_MS, WARN_P, NEAR_P, ADVANCE_MS, DIFFICULTY, wavesFor,
 } from './plan.js';
 
 const charsOf = (s) => [...s];
@@ -41,10 +42,14 @@ export function accuracyBonus(pct) {
 }
 
 /**
- * @param {{ words: Array<{kana:string,label:string}>, rng: () => number, waves?: typeof WAVES }} p
+ * level は DIFFICULTY の鍵（ライフ・押し戻し・攻撃のあと下がる所と、波の数値を決める）。
+ * waves を渡すと波だけ差し替える（テストで短い波を作るため）
+ * @param {{ words: Array<{kana:string,label:string}>, rng: () => number, level: string, waves?: Array<object> }} p
  */
-export function createAlley({ words, rng, waves = WAVES }) {
+export function createAlley({ words, rng, level, waves = level in DIFFICULTY ? wavesFor(level) : null }) {
   if (typeof rng !== 'function') throw new Error('createAlley: rng が関数でない');
+  const rules = DIFFICULTY[level];
+  if (!rules) throw new Error(`createAlley: 難しさ «${level}» は DIFFICULTY に無い`);
   if (!Array.isArray(waves) || !waves.length) throw new Error('createAlley: 波が無い');
   // 字数ごとに語を分けておく。波の字数の帯に語が足りないのはデータの誤りなので黙って続けない
   const byLen = new Map();
@@ -66,7 +71,7 @@ export function createAlley({ words, rng, waves = WAVES }) {
   let lastSpawnAt = -Infinity;
   let nextId = 1;
   let lockId = null;
-  let life = LIFE_START;
+  let life = rules.lifeStart;
   let gauge = 0;
   let streak = 0;           // 間違えずに倒した連続数
   const used = new Set();   // この回で出した語（同じ語を二度出さない）
@@ -194,7 +199,7 @@ export function createAlley({ words, rng, waves = WAVES }) {
         if (t - z.stateAt >= ATTACK_MS) {
           z.state = 'walk';
           z.stateAt += ATTACK_MS;
-          z.p = RECOIL_P;
+          z.p = rules.recoil;
           events.push({ type: 'recover', id: z.id });
         }
       }
@@ -252,7 +257,7 @@ export function createAlley({ words, rng, waves = WAVES }) {
   return {
     get state() {
       return {
-        phase, phaseAt, waveIndex, waves: waves.length, life, lifeMax: LIFE_MAX, gauge, gaugeMax: GAUGE_MAX, streak,
+        level, phase, phaseAt, waveIndex, waves: waves.length, life, lifeMax: LIFE_MAX, gauge, gaugeMax: GAUGE_MAX, streak,
         score, lockId, zombies: zombies.map((z) => ({ ...z, near: z.p >= NEAR_P, warn: z.p >= WARN_P })),
       };
     },
@@ -330,6 +335,8 @@ export function createAlley({ words, rng, waves = WAVES }) {
       const keys = Number.isInteger(result.keys) && result.keys > 0 ? result.keys : 1;
       z.typed++;
       z.keys += keys;
+      // 撃たれてよろめく（難しさの knock）。攻撃の最中は押し戻さない
+      if (z.state === 'walk' && rules.knock) z.p = Math.max(0, z.p - rules.knock);
       correctKeys += keys;
       let tier = null;
       if (result.thumb && result.offsetMs != null) {
@@ -349,7 +356,8 @@ export function createAlley({ words, rng, waves = WAVES }) {
 
     summary() {
       return {
-        cleared: phase === 'clear',
+        level,
+      cleared: phase === 'clear',
         wave: waveIndex + 1,
         waves: waves.length,
         score,

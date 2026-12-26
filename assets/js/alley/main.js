@@ -13,6 +13,14 @@
 //   3D の中に字を描かず、DOM の札をゾンビの頭の上に重ねる。本文と同じ筆字のまま、くっきり読めるようにするため。
 //   位置は毎フレーム zombies.labelAt から受け取って transform で動かす。中身は打った字が変わったときだけ作り直す。
 //
+// 難しさ
+//   タイトル画面で選び、localStorage に覚える（LEVEL_KEY）。数値は plan.js の DIFFICULTY。既定は «ふつう»。
+//   自己ベストは難しさと入力方式ごとに覚える（BEST_KEY）。違う条件の点を比べても意味がないから。
+//
+// 撃ったときの手応え
+//   一打ごとに銃声・閃光・弾の筋・血・カメラの反動（stage.kick）。語を打ち切った止めの一発は、どれも一段強くする。
+//   狙ったゾンビの胸には狙いの印を出す。ライフが残り一つになったら、心音と画面の縁の脈で知らせる。
+//
 // 画質とフレームレート
 //   タイトル画面で選び、localStorage に覚える（VIEW_KEY）。フレームレートは上限で、画面の書き換えの速さ
 //   （60Hz・120Hz など）より速くはならない。120Hz の画面で «上限なし» にすると、60 の倍の回数を描く。
@@ -29,7 +37,7 @@ import { loadSettings } from '../storage.js';
 import { WORDS } from '../game/words.js';
 import { keyFor } from '../game/engine.js';
 import { createAlley } from './engine.js';
-import { WAVES, ADVANCE_MS, GAUGE_MAX } from './plan.js';
+import { WAVES, ADVANCE_MS, GAUGE_MAX, DIFFICULTY } from './plan.js';
 import { createStage, STOP_STEP, QUALITY } from './stage.js';
 import { createZombies } from './zombies.js';
 import { createAlleySfx } from './sfx.js';
@@ -50,7 +58,8 @@ const params = new URLSearchParams(location.search);
 const DEMO = params.get('demo');
 
 const el = {
-  view: $('view'), labels: $('labels'), hurt: $('hurt'), hud: $('hud'), hudLife: $('hudLife'), hudGauge: $('hudGauge'),
+  view: $('view'), labels: $('labels'), hurt: $('hurt'), reticle: $('reticle'), danger: $('danger'), hudStreak: $('hudStreak'),
+  levelPick: $('levelPick'), levelNote: $('levelNote'), resBest: $('resBest'), hud: $('hud'), hudLife: $('hudLife'), hudGauge: $('hudGauge'),
   qualityPick: $('qualityPick'), fpsPick: $('fpsPick'), soundPick: $('soundPick'),
   hudWave: $('hudWave'), hudScore: $('hudScore'), cue: $('cue'), imeWarn: $('imeWarn'),
   scLoading: $('scLoading'), loadText: $('loadText'), scTitle: $('scTitle'), inputPick: $('inputPick'), btnStart: $('btnStart'),
@@ -85,6 +94,48 @@ function saveInput(v) {
   }
 }
 let inputMode = DEMO ? 'nicola' : loadInput();
+
+// 難しさと自己ベスト（上の «難しさ»）
+const LEVEL_KEY = 'oyayubi-dojo:alley-level:v1';
+const BEST_KEY = 'oyayubi-dojo:alley-best:v1';
+function loadLevel() {
+  try {
+    const v = localStorage.getItem(LEVEL_KEY);
+    return v in DIFFICULTY ? v : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
+function saveLevel(v) {
+  try {
+    localStorage.setItem(LEVEL_KEY, v);
+  } catch {
+    /* 覚えられなくても、この回はその難しさで遊べる */
+  }
+}
+function loadBest() {
+  try {
+    const got = JSON.parse(localStorage.getItem(BEST_KEY) ?? '{}');
+    return got && typeof got === 'object' ? got : {};
+  } catch {
+    return {};
+  }
+}
+/** 自己ベストを比べて、超えたら覚える。前の自己ベスト（無ければ null）を返す */
+function recordBest(key, score) {
+  const best = loadBest();
+  const prev = Number.isFinite(best[key]) ? best[key] : null;
+  if (prev == null || score > prev) {
+    best[key] = score;
+    try {
+      localStorage.setItem(BEST_KEY, JSON.stringify(best));
+    } catch {
+      /* 覚えられなくても、結果の画面には出す */
+    }
+  }
+  return prev;
+}
+let level = DEMO ? (params.get('level') in DIFFICULTY ? params.get('level') : 'normal') : loadLevel();
 
 // 画質とフレームレート（上の «画質とフレームレート»）
 const VIEW_KEY = 'oyayubi-dojo:alley-view:v1';
@@ -135,11 +186,21 @@ function show(name) {
   el.scTitle.hidden = name !== 'title';
   el.scResult.hidden = name !== 'result';
   el.hud.hidden = name !== 'play';
-  if (name !== 'play') el.labels.replaceChildren(), tags.clear();
+  if (name !== 'play') {
+    el.labels.replaceChildren();
+    tags.clear();
+    el.reticle.hidden = true;
+    el.danger.classList.remove('is-beat');
+  }
 }
 
 function paintInputPick() {
   for (const b of el.inputPick.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.input === inputMode));
+}
+
+function paintLevelPick() {
+  for (const b of el.levelPick.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.level === level));
+  el.levelNote.textContent = DIFFICULTY[level].note;
 }
 
 function paintSoundPick() {
@@ -156,6 +217,13 @@ el.qualityPick.replaceChildren(...Object.entries(QUALITY).map(([k, q]) => {
   const b = h('button', null, q.label);
   Object.assign(b, { type: 'button' });
   b.dataset.quality = k;
+  b.setAttribute('role', 'radio');
+  return b;
+}));
+el.levelPick.replaceChildren(...Object.entries(DIFFICULTY).map(([k, d]) => {
+  const b = h('button', null, d.label);
+  Object.assign(b, { type: 'button' });
+  b.dataset.level = k;
   b.setAttribute('role', 'radio');
   return b;
 }));
@@ -191,11 +259,16 @@ function begin() {
   moanAt.clear();
   clearTimeout(endTimer);
   playInput = inputMode;
-  game = createAlley({ words: WORDS, rng: Math.random });
+  game = createAlley({ words: WORDS, rng: Math.random, level });
+  zombies.reset();
+  heartAt = 0;
+  lockShown = null;
   nicola = playInput === 'nicola' ? buildNicola() : null;
   romaji = playInput === 'romaji' ? createRomaji() : null;
   romajiTarget = null;
   hudKey = '';
+  streakShown = 0;
+  el.hudStreak.textContent = '';
   stage.jumpTo(0);
   zombies.setBase(0);
   show('play');
@@ -218,7 +291,12 @@ function finish(kind) {
   endTimer = setTimeout(() => {
     el.resTitle.textContent = kind === 'clear' ? '路地を抜けた' : `${PLACE[s.wave - 1] ?? s.wave}つ目の場所で倒れた`;
     el.resScore.textContent = s.score.toLocaleString('ja-JP');
+    const prev = DEMO ? null : recordBest(`${s.level}:${playInput}`, s.score);
+    const isNew = !DEMO && (prev == null || s.score > prev);
+    el.resBest.textContent = DEMO ? '' : prev == null ? '初めての記録' : isNew ? `自己ベスト更新（前は ${prev.toLocaleString('ja-JP')} pt）` : `自己ベスト ${prev.toLocaleString('ja-JP')} pt`;
+    el.resBest.classList.toggle('is-new', isNew && prev != null);
     const rows = [
+      ['難しさ', `${DIFFICULTY[s.level].label}・${playInput === 'nicola' ? '親指シフト' : 'ローマ字'}`],
       ['倒した数', `${s.kills} 体`],
       ['倒した点', `${s.killScore.toLocaleString('ja-JP')} pt`],
       ['評価ボーナス', `${s.gradeScore.toLocaleString('ja-JP')} pt`],
@@ -226,7 +304,7 @@ function finish(kind) {
       ['正確さボーナス', kind === 'clear' ? `${s.accuracyBonus.toLocaleString('ja-JP')} pt` : '路地を抜けたときだけ'],
       ['受けた攻撃', `${s.hurts} 回`],
     ];
-    if (s.gaugeScore) rows.splice(3, 0, ['ゲージ', `${s.gaugeScore} pt`]);
+    if (s.gaugeScore) rows.splice(4, 0, ['ゲージ', `${s.gaugeScore} pt`]);
     el.resRows.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
     el.resGrades.textContent = `評価　${['S', 'A', 'B', 'C', 'D', 'E'].map((g) => `${g} ${s.grades[g]}`).join('　')}`;
     if (playInput === 'nicola' && s.shifted) {
@@ -261,7 +339,8 @@ function handle(events, t) {
   for (const e of events) {
     const pos = e.id != null ? zombies.where(e.id) : null;
     if (e.type === 'hit') {
-      sfx.shot();
+      sfx.shot(e.done);
+      stage.kick(t, e.done ? 1.8 : 1);
       if (pos) {
         sfx.impact(pos);
         if (!e.done && t - (painAt.get(e.id) ?? -1e9) > PAIN_GAP && Math.random() < 0.45) {
@@ -270,6 +349,10 @@ function handle(events, t) {
         }
       }
     } else if (e.type === 'miss') sfx.dry();
+    else if (e.type === 'lock') {
+      sfx.lock();
+      lockShown = null;   // 印を出し直して、絞り込む動きを見せる
+    }
     else if (e.type === 'attack') {
       if (pos) sfx.attack(pos);
     } else if (e.type === 'warn') {
@@ -295,10 +378,13 @@ function handle(events, t) {
     } else if (e.type === 'advance') {
       stage.walkTo(e.to, t, ADVANCE_MS);
       sfx.steps(ADVANCE_MS);
+      sfx.reload();
     } else if (e.type === 'release') {
+      sfx.release();
       romajiTarget = null;
       romaji?.reset();
     } else if (e.type === 'clear' || e.type === 'over') {
+      if (e.type === 'clear') sfx.clear(); else sfx.over();
       finish(e.type);
     }
   }
@@ -326,6 +412,7 @@ function pressRomaji(ch, t) {
       return;
     }
     game.lock(z.id, t);
+    sfx.lock();   // ローマ字の狙いは engine の lock 出来事を通らないので、ここで鳴らす
     romaji.reset();
     romajiTarget = z.id;
   }
@@ -414,10 +501,49 @@ function paintTags(state) {
   }
 }
 
+/** 狙いの印。狙ったゾンビの胸に重ねる */
+let lockShown = null;
+function paintReticle(state) {
+  const at = state.lockId != null ? zombies.chestAt(state.lockId, innerWidth, innerHeight) : null;
+  if (!at) { el.reticle.hidden = true; lockShown = null; return; }
+  if (lockShown !== state.lockId) {
+    lockShown = state.lockId;
+    el.reticle.replaceChildren(h('span', 'a-reticle__in'));
+  }
+  el.reticle.hidden = false;
+  const s = Math.min(1.2, Math.max(0.6, 1.4 - at.d * 0.07));
+  el.reticle.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+}
+
+/** ライフが残り一つのあいだ、心音と縁の脈。0.9 秒に一拍 */
+const HEART_MS = 900;
+let heartAt = 0;
+function heartbeat(state, t) {
+  if (state.life !== 1 || state.phase === 'over') return;
+  if (t < heartAt) return;
+  heartAt = t + HEART_MS;
+  sfx.heart();
+  el.danger.classList.remove('is-beat');
+  void el.danger.offsetWidth;
+  el.danger.classList.add('is-beat');
+}
+
+let streakShown = 0;
 function paintHud(state) {
-  const key = `${state.life}|${state.gauge}|${state.waveIndex}|${state.score}`;
+  const key = `${state.life}|${state.gauge}|${state.waveIndex}|${state.score}|${state.streak}`;
   if (key === hudKey) return;
   hudKey = key;
+  // 間違えずに倒した連続数。2 体から出し、増えたら弾ませる
+  if (state.streak !== streakShown) {
+    el.hudStreak.textContent = state.streak >= 2 ? `${state.streak} 連続` : '';
+    if (state.streak > streakShown && state.streak >= 2) {
+      el.hudStreak.classList.remove('is-up');
+      void el.hudStreak.offsetWidth;
+      el.hudStreak.classList.add('is-up');
+    }
+    streakShown = state.streak;
+  }
+  if (state.life !== 1) el.danger.classList.remove('is-beat');
   const life = [];
   for (let i = 0; i < state.lifeMax; i++) {
     if (i >= Math.max(state.life, 3)) break;
@@ -460,7 +586,9 @@ function frame() {
       zombies.update(st, dt, t);
       moans(t);
       paintTags(st);
+      paintReticle(st);
       paintHud(st);
+      heartbeat(st, t);
     }
   } else if (zombies) {
     zombies.update({ zombies: [] }, dt, t);
@@ -521,6 +649,13 @@ el.inputPick.addEventListener('click', (e) => {
   saveInput(inputMode);
   paintInputPick();
 });
+el.levelPick.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-level]');
+  if (!b) return;
+  level = b.dataset.level;
+  saveLevel(level);
+  paintLevelPick();
+});
 el.qualityPick.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-quality]');
   if (!b) return;
@@ -574,6 +709,7 @@ if (!sfx.available) {
   el.soundPick.replaceChildren(h('span', 'a-view-set__k', 'この環境では鳴りません'));
 }
 paintInputPick();
+paintLevelPick();
 paintViewPick();
 paintSoundPick();
 requestAnimationFrame(frame);

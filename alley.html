@@ -16,11 +16,14 @@
 <body class="a-body">
 <canvas id="view" class="a-view"></canvas>
 <div id="labels" class="a-labels" aria-hidden="true"></div>
+<div id="reticle" class="a-reticle" aria-hidden="true" hidden></div>
+<div id="danger" class="a-danger" aria-hidden="true"></div>
 <div id="hurt" class="a-hurt" aria-hidden="true"></div>
 
 <div id="hud" class="a-hud" hidden>
   <div class="a-hud__life"><span class="a-hud__k">ライフ</span><span id="hudLife" class="a-life"></span></div>
   <div class="a-hud__gauge"><span class="a-hud__k">ゲージ</span><span class="a-gauge"><span id="hudGauge" class="a-gauge__fill"></span></span></div>
+  <div class="a-hud__streak" id="hudStreak"></div>
   <div class="a-hud__wave"><span class="a-hud__k">場所</span><span id="hudWave"></span></div>
   <div class="a-hud__score"><span id="hudScore">0</span><span class="a-hud__u">pt</span></div>
 </div>
@@ -39,6 +42,10 @@
     <button type="button" data-input="nicola" role="radio">親指シフト</button>
     <button type="button" data-input="romaji" role="radio">ローマ字</button>
   </div>
+  <div class="a-level">
+    <div class="a-pick" id="levelPick" role="radiogroup" aria-label="難しさ"></div>
+    <p id="levelNote" class="a-level__note"></p>
+  </div>
   <div class="a-view-set">
     <span class="a-view-set__k">画質</span><div class="a-pick a-pick--s" id="qualityPick" role="radiogroup" aria-label="画質"></div>
     <span class="a-view-set__k">フレームレート</span><div class="a-pick a-pick--s" id="fpsPick" role="radiogroup" aria-label="フレームレートの上限"></div>
@@ -48,7 +55,7 @@
   <ul class="a-rules">
     <li>狙いを外す：<span class="a-key">バックスペース</span>（打った字は消える）</li>
     <li>やめる：<span class="a-key">エスケープ</span></li>
-    <li>ライフは三つ。間違えずに倒し続けるとゲージが溜まり、満タンで一つ戻る</li>
+    <li>間違えずに倒し続けるとゲージが溜まり、満タンでライフが一つ戻る</li>
   </ul>
   <p class="a-links"><a href="game.html">検品ラインへ</a><a href="index.html#/">親指シフトマスターへ</a></p>
   <p class="a-credit" id="credit"></p>
@@ -57,6 +64,7 @@
 <section id="scResult" class="a-screen" hidden>
   <h2 id="resTitle" class="a-title a-title--s"></h2>
   <p class="a-total"><span id="resScore"></span><span class="a-hud__u">pt</span></p>
+  <p id="resBest" class="a-best"></p>
   <dl id="resRows" class="a-rows"></dl>
   <p id="resGrades" class="a-grades"></p>
   <p id="resThumb" class="a-thumb"></p>

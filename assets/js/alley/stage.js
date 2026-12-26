@@ -22,7 +22,7 @@
 //
 // カメラ
 //   路地を奥へ STOP_STEP m ずつ進み、止まった所で迎え撃つ。歩くあいだは上下に揺らす。
-//   攻撃を受けたら揺さぶる（shake）。
+//   攻撃を受けたら揺さぶる（shake）。撃つたびに反動で少し跳ね上がる（kick。止めの一発は大きく）。
 
 import * as THREE from '../../vendor/three/three.module.js';
 import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
@@ -244,6 +244,7 @@ export async function createStage(canvas, { stops, quality }) {
   // カメラの歩き
   let fromZ = 0, toZ = 0, walkStart = 0, walkMs = 1;
   let shakeUntil = 0, shakeAt = 0;
+  let kickAt = -1e9, kickK = 0;
   const stopZ = (k) => -k * STOP_STEP;
 
   function resize() {
@@ -274,6 +275,8 @@ export async function createStage(canvas, { stops, quality }) {
     /** カメラの z（ゾンビの位置の基準） */
     camZ: (t) => camZAt(t),
     shake(t) { shakeAt = t; shakeUntil = t + 450; },
+    /** 撃った反動。k = 1 が普通の一発 */
+    kick(t, k = 1) { kickAt = t; kickK = k; },
     render(t) {
       const z = camZAt(t);
       const walking = t < walkStart + walkMs && toZ !== fromZ;
@@ -285,8 +288,11 @@ export async function createStage(canvas, { stops, quality }) {
         sx = (Math.sin(t * 0.09) + Math.sin(t * 0.23)) * 0.03 * k;
         sy = Math.cos(t * 0.11) * 0.03 * k;
       }
-      camera.position.set(sway + sx, ALLEY.eye + bob + sy, z);
-      camera.lookAt(sway * 0.5 + sx * 2, ALLEY.eye - 0.12 + sy * 2, z - 10);
+      // 反動：一瞬で跳ね上がり、0.1 秒ほどで戻る
+      const ka = t - kickAt;
+      const kick = ka < 0 ? 0 : kickK * (ka < 18 ? ka / 18 : Math.exp(-(ka - 18) / 70));
+      camera.position.set(sway + sx, ALLEY.eye + bob + sy, z + kick * 0.025);
+      camera.lookAt(sway * 0.5 + sx * 2, ALLEY.eye - 0.12 + sy * 2 + kick * 0.09, z - 10);
       placeLights(z);
       // にじみが無いときは後処理を通さず直接描く（後処理の画像を一枚ぶん描かずに済む）
       if (q.bloom) composer.render();

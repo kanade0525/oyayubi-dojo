@@ -37,6 +37,8 @@ const CUTS = {
   shot5: { from: 'A_42P.wav', at: 4.998, dur: 0.7, rate: 44100, fade: 0.25 },
   // 外した（装填の音のうち、小さな «カチッ» の一つ）
   dry: { from: 'gunreload1.wav', at: 0.68, dur: 0.08, rate: 44100, fade: 0.03 },
+  // 弾込め（同じ装填の録音を丸ごと。次の場所へ歩き出したときに鳴らす）
+  reload: { from: 'gunreload1.wav', at: 0.05, rate: 44100, fade: 0.1 },
   // 当たった・倒れた・攻撃を受けた
   impact: { from: 'sfx100v2_hit_02.ogg', rate: 44100, fade: 0.1 },
   fall: { from: 'sfx100v2_hit_01.ogg', rate: 22050, fade: 0.15, af: 'lowpass=f=900' },

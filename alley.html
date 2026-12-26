@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>路地裏｜親指シフトマスター</title>
+<meta name="description" content="迫ってくるゾンビの頭に出た語を、親指シフト（NICOLA配列）かローマ字で打って倒す 3D のタイピングゲーム。">
+<link rel="canonical" href="https://kanade0525.github.io/oyayubi-dojo/alley.html">
+<meta name="theme-color" content="#06080c">
+<meta name="color-scheme" content="dark">
+<!-- 夜の路地なので、配色はいつも暗い側。サイトの明暗の設定は見ない（だから配色の先当てのインラインスクリプトも無い） -->
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/css/alley.css">
+</head>
+<body class="a-body">
+<canvas id="view" class="a-view"></canvas>
+<div id="labels" class="a-labels" aria-hidden="true"></div>
+<div id="hurt" class="a-hurt" aria-hidden="true"></div>
+
+<div id="hud" class="a-hud" hidden>
+  <div class="a-hud__life"><span class="a-hud__k">ライフ</span><span id="hudLife" class="a-life"></span></div>
+  <div class="a-hud__gauge"><span class="a-hud__k">ゲージ</span><span class="a-gauge"><span id="hudGauge" class="a-gauge__fill"></span></span></div>
+  <div class="a-hud__wave"><span class="a-hud__k">場所</span><span id="hudWave"></span></div>
+  <div class="a-hud__score"><span id="hudScore">0</span><span class="a-hud__u">pt</span></div>
+</div>
+<p id="cue" class="a-cue" hidden></p>
+<p id="imeWarn" class="a-warn" hidden>日本語入力がオンになっています。英数に切り替えてください。</p>
+
+<section id="scLoading" class="a-screen">
+  <h1 class="a-title">路地裏</h1>
+  <p id="loadText" class="a-lead">路地を用意しています</p>
+</section>
+
+<section id="scTitle" class="a-screen" hidden>
+  <h1 class="a-title">路地裏</h1>
+  <p class="a-lead">迫ってくるゾンビの頭に出た語を打って倒す。<br>先頭の一字で狙いが決まり、打ち切ると倒れる。</p>
+  <div class="a-pick" id="inputPick" role="radiogroup" aria-label="入力方式">
+    <button type="button" data-input="nicola" role="radio">親指シフト</button>
+    <button type="button" data-input="romaji" role="radio">ローマ字</button>
+  </div>
+  <button type="button" id="btnStart" class="a-start">始める<span class="a-key">スペース</span></button>
+  <ul class="a-rules">
+    <li>狙いを外す：<span class="a-key">バックスペース</span>（打った字は消える）</li>
+    <li>やめる：<span class="a-key">エスケープ</span></li>
+    <li>ライフは三つ。間違えずに倒し続けるとゲージが溜まり、満タンで一つ戻る</li>
+  </ul>
+  <p class="a-links"><a href="game.html">検品ラインへ</a><a href="index.html#/">親指シフトマスターへ</a></p>
+  <p class="a-credit" id="credit"></p>
+</section>
+
+<section id="scResult" class="a-screen" hidden>
+  <h2 id="resTitle" class="a-title a-title--s"></h2>
+  <p class="a-total"><span id="resScore"></span><span class="a-hud__u">pt</span></p>
+  <dl id="resRows" class="a-rows"></dl>
+  <p id="resGrades" class="a-grades"></p>
+  <p id="resThumb" class="a-thumb"></p>
+  <div class="a-actions">
+    <button type="button" id="btnAgain" class="a-start">もう一度<span class="a-key">エンター</span></button>
+    <button type="button" id="btnBack" class="a-sub">タイトルへ</button>
+  </div>
+</section>
+
+<script type="module" src="assets/js/alley/main.js"></script>
+</body>
+</html>

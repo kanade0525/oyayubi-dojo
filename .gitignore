@@ -8,3 +8,6 @@ node_modules/
 .vscode/
 *.log
 .claude/worktrees/
+
+# 動きを焼き込む道具の入力（配布元から落としたモデルと動きの集）。成果物は assets/3d/ に出る
+tools/bake/in/

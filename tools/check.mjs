@@ -347,8 +347,7 @@ function normalizeLayout(json) {
 
 // ---- 本番のデータ
 
-// 配列表は JSON ではなく JS モジュール。fetch を使わずに import で読めるので、
-// CSP の connect-src に 'self' を足さずに済む（理由は assets/data/nicola.js の冒頭に書いてある）。
+// 配列表は JSON ではなく JS モジュール。fetch を使わずに import で読める（理由は assets/data/nicola.js の冒頭に書いてある）。
 // こちらは JSON.parse ではなく import で受ける。
 const LAYOUT_SRC = 'assets/data/nicola.js';
 const LAYOUT_API = 'assets/js/layout.js';
@@ -544,9 +543,21 @@ function styleFindings(rel, src) {
   }
 }
 
+// assets/vendor/ は他人の配布物（three.js）をそのまま写したもの。冒頭の日本語の説明などの流儀は当てない
+// （書き換えると、版を上げて写し直すたびに消える）。ただし «外へ取りに行かない» だけは守らせる：
+// 行頭の import / export … from が相対パスしか指していないこと。three.js の JSDoc の使い方の例には
+// from 'https://…' と書いた行があるが、コメントの中（行頭が * ）なので数えない。写す道具（tools/vendor-three.mjs）も同じ線で止める
+const VENDOR = `${join(ROOT, 'assets/vendor')}/`;
 for (const p of sources) {
   const rel = relative(ROOT, p);
-  for (const f of styleFindings(rel, readFileSync(p, 'utf8'))) ng(`流儀 ${rel}`, f);
+  const src = readFileSync(p, 'utf8');
+  if (p.startsWith(VENDOR)) {
+    for (const m of src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*['"]([^'"]+)['"]/gm)) {
+      if (!m[1].startsWith('.')) ng(`流儀 ${rel}`, `同梱物が相対パスでないものを読む: ${m[1]}`);
+    }
+    continue;
+  }
+  for (const f of styleFindings(rel, src)) ng(`流儀 ${rel}`, f);
 }
 
 // ---------------------------------------------------------------- 4.2 server/ に秘密が無いか
@@ -635,8 +646,10 @@ for (const p of sources.filter((f) => f.endsWith('.js'))) {
 
 // ---------------------------------------------------------------- 4.6 ゲームの設定値と CSP
 //
-// ランキングは外への通信なので、connect-src は 'none' ではなくそのオリジンを許す。
-// ただし許してよいのは「config.js の RANKING_API_URL のオリジンちょうど一つ」だけ。
+// connect-src に許すのは二つだけ。
+//   - 'self'：路地裏（alley.html）の 3D の素材（glb・HDR）は fetch でしか読めない。同じサイトの中だけ
+//   - ランキングのオリジン：外への通信はこれだけ。「config.js の RANKING_API_URL のオリジンちょうど一つ」
+// 外のホスト（CDN など）は今までどおり止まる。うっかり外の URL を書いたらその場で動かなくなる。
 // 二つの値が別のファイルにあるので、片方だけ変えるのがいちばん起きやすい。
 //   - URL だけ入れて CSP を忘れる → 本番でランキングが黙って死ぬ（CSP 違反は画面に出ない）
 //   - CSP だけ緩めて URL が空      → 外へ出られる穴が、使われないまま開いている
@@ -660,7 +673,7 @@ if (!has(CONFIG_SRC)) {
       if (v === '') {
         notes.push(
           name === 'RANKING_API_URL'
-            ? `${name} が空。ランキングは「準備中」表示のまま。connect-src は 'none' を要求する`
+            ? `${name} が空。ランキングは「準備中」表示のまま。connect-src は 'self' だけを要求する`
             : `${name} が空。その支援リンク（${name === 'SUPPORT_URL' ? 'Buy Me a Coffee' : 'GitHub Sponsors'}）は画面に出ない`
         );
         continue;
@@ -691,15 +704,15 @@ function connectSrcOf(csp) {
 
 /**
  * connect-src が config.js と対応しているか。
- * apiUrl が '' なら 'none' だけ。値があるならそのオリジンちょうど一つだけ（'none' も他のホストも、ワイルドカードも不可）。
+ * apiUrl が '' なら 'self' だけ。値があるなら 'self' とそのオリジンの二つちょうど（'none' も他のホストも、ワイルドカードも不可）。
  */
 function connectSrcFindings(csp, apiUrl) {
   const out = [];
   const list = connectSrcOf(csp);
   if (!list) return ["connect-src が無い（default-src に落ちるので、何が許されているか宣言から読めない）"];
   if (apiUrl === '') {
-    if (list.length !== 1 || list[0] !== "'none'") {
-      out.push(`RANKING_API_URL が空なのに connect-src が "${list.join(' ')}"（'none' ちょうどでなければならない）`);
+    if (list.length !== 1 || list[0] !== "'self'") {
+      out.push(`RANKING_API_URL が空なのに connect-src が "${list.join(' ')}"（'self' ちょうどでなければならない）`);
     }
     return out;
   }
@@ -709,29 +722,29 @@ function connectSrcFindings(csp, apiUrl) {
   } catch {
     return [`RANKING_API_URL が URL として読めないので connect-src と突き合わせられない: ${apiUrl}`];
   }
-  if (list.length !== 1 || list[0] !== origin) {
-    out.push(`connect-src が "${list.join(' ')}"。RANKING_API_URL のオリジン ${origin} ちょうど一つでなければならない`);
+  if (list.length !== 2 || !list.includes("'self'") || !list.includes(origin)) {
+    out.push(`connect-src が "${list.join(' ')}"。'self' と RANKING_API_URL のオリジン ${origin} の二つちょうどでなければならない`);
   }
   return out;
 }
 
-// ---- 検査の検査。«'none' か、そのオリジンちょうど一つ» の両側を確かめる
+// ---- 検査の検査。«'self' だけか、'self' とそのオリジンの二つちょうど» の両側を確かめる
 {
   const API = 'https://abc123.execute-api.ap-northeast-1.amazonaws.com/prod';
   const O = 'https://abc123.execute-api.ap-northeast-1.amazonaws.com';
   const selfTests = [
-    ['空で none', "default-src 'self'; connect-src 'none'", '', false],
-    ['値ありでそのオリジン', `default-src 'self'; connect-src ${O}; object-src 'none'`, API, false],
-    ['空なのに外を向いている', `connect-src ${O}`, '', true],
-    ["空なのに 'self'", "connect-src 'self'", '', true],
-    ["空なのに 'none' に何か足してある", `connect-src 'none' ${O}`, '', true],
+    ["空で 'self'", "default-src 'self'; connect-src 'self'", '', false],
+    ["値ありで 'self' とそのオリジン", `default-src 'self'; connect-src 'self' ${O}; object-src 'none'`, API, false],
+    ['値ありで順番が逆', `connect-src ${O} 'self'`, API, false],
+    ['空なのに外を向いている', `connect-src 'self' ${O}`, '', true],
+    ["空で 'none'（3D の素材が読めない）", "connect-src 'none'", '', true],
     ['connect-src が無い', "default-src 'self'", '', true],
-    ["値があるのに 'none'（ランキングが黙って死ぬ）", "connect-src 'none'", API, true],
-    ['値ありで別のホストも許している', `connect-src ${O} https://evil.example.com`, API, true],
-    ['値ありでワイルドカード', 'connect-src https://*.amazonaws.com', API, true],
-    ['値ありで別のオリジン', 'connect-src https://other.execute-api.ap-northeast-1.amazonaws.com', API, true],
-    ['値ありで http', `connect-src ${O.replace('https', 'http')}`, API, true],
-    ["値ありで 'self' 付き", `connect-src 'self' ${O}`, API, true],
+    ["値があるのに 'self' だけ（ランキングが黙って死ぬ）", "connect-src 'self'", API, true],
+    ["値ありでそのオリジンだけ（3D の素材が読めない）", `connect-src ${O}`, API, true],
+    ['値ありで別のホストも許している', `connect-src 'self' ${O} https://evil.example.com`, API, true],
+    ['値ありでワイルドカード', "connect-src 'self' https://*.amazonaws.com", API, true],
+    ['値ありで別のオリジン', "connect-src 'self' https://other.execute-api.ap-northeast-1.amazonaws.com", API, true],
+    ['値ありで http', `connect-src 'self' ${O.replace('https', 'http')}`, API, true],
   ];
   for (const [name, csp, api, shouldFind] of selfTests) {
     const found = connectSrcFindings(csp, api);
@@ -749,7 +762,7 @@ for (const name of htmlFiles) {
     inlineHashes.push({ page: name, hash: `'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'` });
   }
 }
-const intendedConnect = rankingApiUrl ? (() => { try { return new URL(rankingApiUrl).origin; } catch { return "'none'"; } })() : "'none'";
+const intendedConnect = rankingApiUrl ? (() => { try { return `'self' ${new URL(rankingApiUrl).origin}`; } catch { return "'self'"; } })() : "'self'";
 const intendedCsp = [
   "default-src 'self'",
   `script-src 'self' ${[...new Set(inlineHashes.map((h) => h.hash))].join(' ')}`.trim(),

@@ -61,7 +61,7 @@ CloudFormation は既存の GSI の中身を書き換えられず、一回の更
 出力 `ApiUrl` を次の二か所に入れる。片方だけだと `npm run check` が落ちる。
 
 1. `assets/js/game/config.js` の `RANKING_API_URL`（末尾スラッシュ無し）
-2. `_headers` の CSP の `connect-src`（`'none'` をそのオリジンちょうど一つに置き換える）
+2. `_headers` の CSP の `connect-src`（`'self'` の隣にそのオリジンを一つ足す）
 
 ## テスト
 

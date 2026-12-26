@@ -1,9 +1,9 @@
 // NICOLA（親指シフト）配列表。
 //
 // なぜ JSON ではなく JS モジュールなのか。
-// JSON を fetch で読むと CSP の connect-src に 'self' を足すことになる。connect-src は
-// ランキング API のオリジン一つだけにしてあり、「それ以外へ出ようとした時点でブラウザが止める」
-// という不変条件を崩さないため、配列表は import で読める JS にしてある。ビルドも要らない。
+// 当初は、JSON を fetch で読むと CSP の connect-src に 'self' を足すことになるのを避けるためだった。
+// 2026-12 に路地裏（alley.html）の 3D の素材のため 'self' を足したが、import で読めば配列表が同期で手に入り
+// 呼び出し側から await が消えるので、そのままにしてある。ビルドも要らない。
 //
 // 出典: KeyLogicKit の nicola.json（MIT License, Copyright (c) msonrm）
 //   https://github.com/msonrm/KeyLogicKit

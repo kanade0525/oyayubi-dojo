@@ -8,7 +8,7 @@
 同じ作者の `~/development/typing-engineer` の流儀をそのまま引き継ぐ。
 
 - **ビルドステップ無し。** 素の ES modules を `index.html` から `<script type="module">` 1行で読む
-- **依存パッケージゼロ。** npm install するものは何も無い。CDN も使わない。CSP の `connect-src` はランキング API のオリジンちょうど一つだけ（下の «CSP»）
+- **依存パッケージゼロ。** npm install するものは何も無い。CDN も使わない。CSP の `connect-src` は `'self'` とランキング API のオリジンの二つだけ（下の «CSP»）
 - **コメント・UI文言・コミットメッセージは全て日本語**
 - コメントは「APIの説明」ではなく**「なぜこの方針か」**を書く。判断が要る所は厚く、単なる組み立ては薄く
 - 各ファイルの冒頭に「このファイルは何か・なぜこの方針か」の段落を置く
@@ -32,6 +32,7 @@
 | コア（ゲームの設定値） | `assets/js/game/config.js` |
 | 可視化（コア） | `assets/js/viz.js` / `assets/js/iso.js` / `assets/css/viz.css` / `tools/iso.test.mjs` |
 | 可視化（グラフ） | `assets/js/charts.js` / `assets/css/charts.css` |
+| 路地裏（3D のゲーム） | `alley.html` / `assets/css/alley.css` / `assets/js/alley/` / `assets/3d/` / `assets/vendor/` / `tools/alley.test.mjs` |
 
 ## 用語
 
@@ -150,10 +151,9 @@ export function thumbSideOf(thumbKeys, code)     // → 'left' | 'right' | null
 ```
 
 **配列データは JSON ではなく JS モジュール**（`assets/data/nicola.js`）にした。
-JSON を `fetch` で読むと CSP の `connect-src` に `'self'` を足すことになる。
-`connect-src` はランキング API のオリジン一つだけにしてあり、それ以外へ出ようとした時点で
-ブラウザが止める、という**不変条件**を崩さないため、`import` で読める形にしてある。副次的に `loadLayout` が
-同期になり、呼び出し側から `await` が消えた。
+当初は、JSON を `fetch` で読むと CSP の `connect-src` に `'self'` を足すことになるのを避けるためだった。
+2026-12 に路地裏（`alley.html`）の 3D の素材のため `'self'` を足したが、`import` で読める形は
+`loadLayout` が同期になり呼び出し側から `await` が消える利点があるので、そのままにしてある。
 
 `lookup` は**例外を投げない**。未知のキーは打ち間違いとして普通に起きるので、
 そのたびに throw されると呼び出し側が全部 try で包むことになる。引けなければ `null`。
@@ -362,8 +362,9 @@ AWS SAM。HTTP API → Lambda（Node.js、SDK は実行環境同梱のものを�
 
 ### CSP
 
-ランキングは外への通信なので、`connect-src` は **`'none'` か、`RANKING_API_URL` のオリジンちょうど一つ**のどちらかに限る。
-`RANKING_API_URL` が空なら `'none'` のまま。検査はこの対応を突き合わせる。
+`connect-src` は **`'self'` と、`RANKING_API_URL` のオリジンちょうど一つ**だけに限る。
+`'self'` は路地裏（`alley.html`）の 3D の素材（glb・HDR）のため。three.js の読み込みは fetch でしか読めない。
+`RANKING_API_URL` が空なら `'self'` だけ。検査はこの対応を突き合わせる。
 外部リンク（`<a href="https://...">`、Buy Me a Coffee）は通信ではなく遷移なので許す。`<link rel="canonical">`（正規の URL の宣言）も何も読み込まないので許す。検索と共有のための og:* / twitter:* は `<meta content>` に書くので読み込みにならない。JSON-LD（`<script type="application/ld+json">`）は実行されないデータなので script-src のハッシュは要らない。`src=` の外部参照は引き続き禁止。
 
 ## 画面

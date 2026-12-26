@@ -27,7 +27,7 @@ function walk(dir) {
 
 /** サイトに出うる字の集合 */
 export function siteChars() {
-  const files = ['index.html', 'game.html', 'keycheck.html'].map((f) => join(ROOT, f))
+  const files = ['index.html', 'game.html', 'keycheck.html', 'alley.html'].map((f) => join(ROOT, f))
     .concat(walk(join(ROOT, 'assets/js')), walk(join(ROOT, 'assets/data')));
   const set = new Set();
   for (const f of files) for (const c of readFileSync(f, 'utf8')) set.add(c);

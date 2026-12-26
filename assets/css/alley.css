@@ -1,0 +1,128 @@
+/* 路地裏（alley.html）。夜の路地の 3D の上に、語の札・HUD・画面を重ねる。
+   配色はいつも暗い側（夜の路地なので、サイトの明暗の設定は見ない）。書体はサイトと同じ筆字一つ。 */
+@font-face {
+  font-family: "Yuji Syuku";
+  src: url("../fonts/YujiSyuku-subset.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  --fg: #ece6da;
+  --dim: #a59d90;
+  --plate: rgba(8, 9, 12, 0.72);
+  --far: #8fa7c9;      /* 遠い */
+  --near: #e7c25a;     /* 近い */
+  --warn: #ff5a4a;     /* 攻撃の合図 */
+  --lock: #fff4d8;
+  font-family: "Yuji Syuku", serif;
+  color: var(--fg);
+  background: #000;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+button { font: inherit; color: inherit; }
+
+.a-view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+/* 語の札。頭の上に出す。位置は main.js が transform で毎フレーム渡す */
+.a-labels { position: fixed; inset: 0; pointer-events: none; }
+.a-tag {
+  position: absolute; left: 0; top: 0;
+  padding: 0.25em 0.7em 0.3em;
+  background: var(--plate);
+  border: 2px solid var(--far);
+  border-radius: 6px;
+  text-align: center;
+  white-space: nowrap;
+  transform-origin: 50% 100%;
+}
+.a-tag__label { display: block; font-size: 2.1rem; line-height: 1.2; }
+.a-tag__kana { display: block; font-size: 1.4rem; line-height: 1.3; color: var(--dim); letter-spacing: 0.04em; }
+.a-tag__kana .is-done { color: rgba(236, 230, 218, 0.28); }
+.a-tag__kana .is-next { color: var(--fg); }
+.a-tag__roma { display: block; font-size: 1.05rem; color: var(--dim); }
+.a-tag.is-near { border-color: var(--near); }
+.a-tag.is-warn { border-color: var(--warn); animation: a-blink 0.32s steps(2, jump-none) infinite; }
+.a-tag.is-locked { box-shadow: 0 0 0 3px var(--plate), 0 0 0 5px var(--lock); }
+.a-tag.is-locked .a-tag__kana { color: var(--fg); }
+.a-tag.is-dead { opacity: 0; transition: opacity 0.4s; }
+@keyframes a-blink { 50% { border-color: transparent; } }
+
+/* 倒したときの評価 */
+.a-pop {
+  position: absolute; left: 0; top: 0;
+  font-size: 2.4rem; line-height: 1;
+  color: var(--lock);
+  text-shadow: 0 2px 8px #000;
+  animation: a-pop 0.9s ease-out forwards;
+}
+.a-pop small { display: block; font-size: 1rem; text-align: center; color: var(--dim); }
+@keyframes a-pop { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 -40px; } }
+
+/* 攻撃を受けたときの赤い縁 */
+.a-hurt {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(150, 0, 0, 0.75) 100%);
+}
+.a-hurt.is-on { animation: a-hurt 0.7s ease-out; }
+@keyframes a-hurt { from { opacity: 1; } to { opacity: 0; } }
+
+.a-hud {
+  position: fixed; left: 0; right: 0; top: 0;
+  display: flex; align-items: center; gap: 2rem;
+  padding: 0.8rem 1.4rem 1.8rem;
+  /* 壁の灯が左上に来る場所がある（灯は 6.5m おき・立ち止まるのは 7m おき）。何が後ろに来ても読めるだけ暗くする */
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.88) 45%, transparent);
+  pointer-events: none;
+}
+.a-hud__k { font-size: 0.85rem; color: var(--dim); margin-right: 0.5em; }
+.a-hud__score { margin-left: auto; font-size: 1.8rem; }
+.a-hud__u { font-size: 0.9rem; color: var(--dim); margin-left: 0.2em; }
+.a-life { display: inline-flex; gap: 0.3em; vertical-align: middle; }
+.a-life i { display: inline-block; width: 0.95em; height: 0.95em; border-radius: 50%; background: #c8322a; box-shadow: inset 0 -2px 0 rgba(0,0,0,0.35); }
+.a-life i.is-empty { background: transparent; box-shadow: inset 0 0 0 2px rgba(200, 50, 42, 0.5); }
+.a-gauge { display: inline-block; width: 8rem; height: 0.6rem; vertical-align: middle; background: rgba(255, 255, 255, 0.12); border-radius: 3px; overflow: hidden; }
+.a-gauge__fill { display: block; height: 100%; width: 0; background: var(--near); transition: width 0.25s; }
+
+.a-cue {
+  /* 場所の名前。ゾンビの札（画面の中ほど）に重ならないよう、上の方に出す */
+  position: fixed; left: 50%; top: 18%; translate: -50% -50%; margin: 0;
+  font-size: 2.6rem; text-shadow: 0 2px 12px #000; pointer-events: none;
+}
+.a-warn {
+  position: fixed; left: 50%; bottom: 2rem; translate: -50% 0; margin: 0;
+  padding: 0.5em 1em; background: var(--warn); color: #000; border-radius: 6px;
+}
+
+.a-screen {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.1rem;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.85));
+  text-align: center;
+}
+.a-title { margin: 0; font-size: 4.2rem; font-weight: normal; letter-spacing: 0.2em; text-shadow: 0 4px 20px #000; }
+.a-title--s { font-size: 2.6rem; }
+.a-lead { margin: 0; font-size: 1.15rem; line-height: 1.8; color: var(--fg); }
+.a-pick { display: inline-flex; border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; overflow: hidden; }
+.a-pick button { background: transparent; border: 0; padding: 0.5em 1.3em; cursor: pointer; color: var(--dim); }
+.a-pick button[aria-checked="true"] { background: rgba(255, 255, 255, 0.14); color: var(--fg); }
+.a-start {
+  background: #8a1d17; border: 0; border-radius: 6px; padding: 0.55em 1.8em; font-size: 1.4rem; cursor: pointer;
+}
+.a-start:hover, .a-start:focus-visible { background: #a8261e; outline: none; }
+.a-sub { background: transparent; border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; padding: 0.5em 1.4em; cursor: pointer; }
+.a-key { display: inline-block; margin-left: 0.7em; font-size: 0.8em; color: rgba(236, 230, 218, 0.7); }
+.a-rules { margin: 0; padding: 0; list-style: none; color: var(--dim); line-height: 1.9; }
+.a-rules .a-key { margin: 0 0.2em; color: var(--fg); }
+.a-links { display: flex; gap: 1.6rem; margin: 0.4rem 0 0; }
+.a-links a { color: var(--dim); }
+.a-credit { position: fixed; bottom: 0.6rem; left: 0; right: 0; margin: 0; font-size: 0.75rem; color: rgba(236, 230, 218, 0.45); }
+.a-credit a { color: inherit; }
+.a-total { margin: 0; font-size: 3.4rem; }
+.a-rows { display: grid; grid-template-columns: auto auto; gap: 0.3rem 2rem; margin: 0; }
+.a-rows dt { color: var(--dim); text-align: right; }
+.a-rows dd { margin: 0; text-align: left; }
+.a-grades, .a-thumb { margin: 0; color: var(--dim); }
+.a-actions { display: flex; gap: 1rem; align-items: center; }

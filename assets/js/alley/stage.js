@@ -10,6 +10,16 @@
 //   壁の灯（暖色のスポット）で足元を照らす。灯の模型は路地じゅうに置くが、影を落とす光は
 //   SPOT_POOL 個だけで、カメラの近くの灯へ毎フレーム移す（光の数を変えるとシェーダーを作り直すので数は固定）。
 //
+// 画質（QUALITY）
+//   重さの大半は «影を落とす光の数»・«描く解像度»・«光のにじみ（ブルーム）» で決まる。
+//   M1 の GPU・1280×720・Retina で測ると、全部入り（high）は手元の Chrome でかくつくので、既定は mid にした。
+//   影を落とす光の数を変えるとシェーダーを作り直すので、切り替えはタイトル画面でだけ行う（遊んでいる最中には変えない）。
+//
+// 灯のガラス
+//   Poly Haven の壁の灯はガラスが «透過»（KHR_materials_transmission）で、three.js はこれを描くために
+//   毎フレーム場面全体をもう一度別の画像へ描く（三角形の数が倍になっていた）。高さ 3.2m の小さなガラスなので、
+//   読み込んだあと透過をやめ、ただの半透明にする。
+//
 // カメラ
 //   路地を奥へ STOP_STEP m ずつ進み、止まった所で迎え撃つ。歩くあいだは上下に揺らす。
 //   攻撃を受けたら揺さぶる（shake）。
@@ -33,6 +43,16 @@ export const SPAWN_D = 11.5;
 export const ATTACK_D = 1.25;
 const SPOT_POOL = 3;
 
+/**
+ * 画質。pr = 描く解像度の上限（画面の画素に対する倍率）、spotShadows = 影を落とす壁の灯の数、
+ * moonMap / spotMap = 影の画像の一辺、soft = 影の縁をぼかす、bloom = 光のにじみ
+ */
+export const QUALITY = {
+  high: { label: '高い', pr: 1.5, shadows: true, soft: true, moonMap: 2048, spotShadows: 3, spotMap: 1024, bloom: true },
+  mid: { label: '標準', pr: 1, shadows: true, soft: false, moonMap: 1024, spotShadows: 1, spotMap: 512, bloom: true },
+  low: { label: '軽い', pr: 0.75, shadows: false, soft: false, moonMap: 512, spotShadows: 0, spotMap: 256, bloom: false },
+};
+
 const tl = new THREE.TextureLoader();
 
 /** 実写の質感（Diffuse・nor_gl・arm = AO/粗さ/金属）。rx, ry は繰り返しの数 */
@@ -52,14 +72,12 @@ function pbr(id, rx, ry, extra = {}) {
   });
 }
 
-export async function createStage(canvas, { stops }) {
+export async function createStage(canvas, { stops, quality }) {
+  if (!QUALITY[quality]) throw new Error(`画質 «${quality}» は QUALITY に無い`);
   const W = () => canvas.clientWidth || innerWidth;
   const H = () => canvas.clientHeight || innerHeight;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(W(), H(), false);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -107,8 +125,6 @@ export async function createStage(canvas, { stops }) {
 
   // 月明かり。影は路地全体ではなくカメラの周りだけ（毎フレーム追う）
   const moon = new THREE.DirectionalLight(0x8ea4d6, 0.55);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
   Object.assign(moon.shadow.camera, { left: -6, right: 6, top: 16, bottom: -16, near: 1, far: 60 });
   moon.shadow.bias = -0.0005;
   scene.add(moon, moon.target);
@@ -122,7 +138,18 @@ export async function createStage(canvas, { stops }) {
     const o = g.scene.clone(true);
     o.position.set(...pos);
     o.rotation.y = rotY;
-    o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    o.traverse((m) => {
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      for (const mat of [].concat(m.material)) {
+        if (!(mat.transmission > 0)) continue;
+        mat.transmission = 0;
+        mat.transparent = true;
+        mat.opacity = 0.35;
+        mat.depthWrite = false;
+      }
+    });
     scene.add(o);
     return o;
   }
@@ -152,8 +179,6 @@ export async function createStage(canvas, { stops }) {
   const spots = [];
   for (let i = 0; i < SPOT_POOL; i++) {
     const s = new THREE.SpotLight(0xffb066, 42, 15, 0.95, 0.55, 2);
-    s.castShadow = true;
-    s.shadow.mapSize.set(1024, 1024);
     s.shadow.bias = -0.0008;
     s.shadow.camera.near = 0.2;
     scene.add(s, s.target);
@@ -191,6 +216,31 @@ export async function createStage(canvas, { stops }) {
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
+  let q = null;
+  /** 画質を当てる。影の数が変わるとシェーダーを作り直すので、全部の素材に作り直しの印を付ける */
+  function setQuality(name) {
+    const next = QUALITY[name];
+    if (!next) throw new Error(`画質 «${name}» は QUALITY に無い`);
+    q = next;
+    const setMap = (light, size, on) => {
+      light.castShadow = on;
+      if (light.shadow.mapSize.x !== size) {
+        light.shadow.mapSize.set(size, size);
+        light.shadow.map?.dispose();
+        light.shadow.map = null;
+      }
+    };
+    renderer.shadowMap.enabled = q.shadows;
+    renderer.shadowMap.type = q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    setMap(moon, q.moonMap, q.shadows);
+    spots.forEach((s, i) => setMap(s, q.spotMap, q.shadows && i < q.spotShadows));
+    bloom.enabled = q.bloom;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, q.pr));
+    composer.setPixelRatio(renderer.getPixelRatio());
+    resize();
+    scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+  }
+
   // カメラの歩き
   let fromZ = 0, toZ = 0, walkStart = 0, walkMs = 1;
   let shakeUntil = 0, shakeAt = 0;
@@ -203,6 +253,7 @@ export async function createStage(canvas, { stops }) {
     composer.setSize(W(), H());
   }
   addEventListener('resize', resize);
+  setQuality(quality);
 
   /** いまのカメラの z（路地の奥がマイナス） */
   function camZAt(t) {
@@ -215,6 +266,7 @@ export async function createStage(canvas, { stops }) {
     scene,
     camera,
     renderer,
+    setQuality,
     /** k 番目の止まる場所へ今すぐ置く */
     jumpTo(k) { fromZ = toZ = stopZ(k); walkStart = 0; walkMs = 1; },
     /** k 番目の止まる場所へ ms かけて歩く */
@@ -236,7 +288,9 @@ export async function createStage(canvas, { stops }) {
       camera.position.set(sway + sx, ALLEY.eye + bob + sy, z);
       camera.lookAt(sway * 0.5 + sx * 2, ALLEY.eye - 0.12 + sy * 2, z - 10);
       placeLights(z);
-      composer.render();
+      // にじみが無いときは後処理を通さず直接描く（後処理の画像を一枚ぶん描かずに済む）
+      if (q.bloom) composer.render();
+      else renderer.render(scene, camera);
     },
   };
 }

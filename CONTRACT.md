@@ -32,7 +32,7 @@
 | コア（ゲームの設定値） | `assets/js/game/config.js` |
 | 可視化（コア） | `assets/js/viz.js` / `assets/js/iso.js` / `assets/css/viz.css` / `tools/iso.test.mjs` |
 | 可視化（グラフ） | `assets/js/charts.js` / `assets/css/charts.css` |
-| 路地裏（3D のゲーム） | `alley.html` / `assets/css/alley.css` / `assets/js/alley/` / `assets/3d/` / `assets/vendor/` / `tools/alley.test.mjs` |
+| 路地裏（3D のゲーム） | `alley.html` / `assets/css/alley.css` / `assets/js/alley/` / `assets/3d/` / `assets/audio/` / `assets/vendor/` / `tools/alley.test.mjs` / `tools/alley-sounds.mjs` |
 
 ## 用語
 
@@ -363,7 +363,7 @@ AWS SAM。HTTP API → Lambda（Node.js、SDK は実行環境同梱のものを�
 ### CSP
 
 `connect-src` は **`'self'` と、`RANKING_API_URL` のオリジンちょうど一つ**だけに限る。
-`'self'` は路地裏（`alley.html`）の 3D の素材（glb・HDR）のため。three.js の読み込みは fetch でしか読めない。
+`'self'` は路地裏（`alley.html`）の 3D の素材（glb・HDR）と効果音（WAV）のため。three.js の読み込みも WebAudio の音の読み込みも fetch でしか読めない。
 `RANKING_API_URL` が空なら `'self'` だけ。検査はこの対応を突き合わせる。
 外部リンク（`<a href="https://...">`、Buy Me a Coffee）は通信ではなく遷移なので許す。`<link rel="canonical">`（正規の URL の宣言）も何も読み込まないので許す。検索と共有のための og:* / twitter:* は `<meta content>` に書くので読み込みにならない。JSON-LD（`<script type="application/ld+json">`）は実行されないデータなので script-src のハッシュは要らない。`src=` の外部参照は引き続き禁止。
 

@@ -39,6 +39,11 @@
     <button type="button" data-input="nicola" role="radio">親指シフト</button>
     <button type="button" data-input="romaji" role="radio">ローマ字</button>
   </div>
+  <div class="a-view-set">
+    <span class="a-view-set__k">画質</span><div class="a-pick a-pick--s" id="qualityPick" role="radiogroup" aria-label="画質"></div>
+    <span class="a-view-set__k">フレームレート</span><div class="a-pick a-pick--s" id="fpsPick" role="radiogroup" aria-label="フレームレートの上限"></div>
+    <span class="a-view-set__k">音</span><div class="a-pick a-pick--s" id="soundPick" role="radiogroup" aria-label="効果音"><button type="button" data-sound="on" role="radio">鳴らす</button><button type="button" data-sound="off" role="radio">鳴らさない</button></div>
+  </div>
   <button type="button" id="btnStart" class="a-start">始める<span class="a-key">スペース</span></button>
   <ul class="a-rules">
     <li>狙いを外す：<span class="a-key">バックスペース</span>（打った字は消える）</li>

@@ -31,6 +31,7 @@ const TYPES = {
   '.gltf': 'model/gltf+json',
   '.bin': 'application/octet-stream',
   '.hdr': 'application/octet-stream',
+  '.wav': 'audio/wav',
 };
 
 const server = createServer(async (req, res) => {

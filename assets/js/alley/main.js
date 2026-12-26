@@ -13,6 +13,11 @@
 //   3D の中に字を描かず、DOM の札をゾンビの頭の上に重ねる。本文と同じ筆字のまま、くっきり読めるようにするため。
 //   位置は毎フレーム zombies.labelAt から受け取って transform で動かす。中身は打った字が変わったときだけ作り直す。
 //
+// 画質とフレームレート
+//   タイトル画面で選び、localStorage に覚える（VIEW_KEY）。フレームレートは上限で、画面の書き換えの速さ
+//   （60Hz・120Hz など）より速くはならない。120Hz の画面で «上限なし» にすると、60 の倍の回数を描く。
+//   遊んでいないとき（読み込み・タイトル・結果）は、後ろの路地をゆっくり描くだけでよいので IDLE_FPS に落とす。
+//
 // デモ用の入口（?demo=play）
 //   画面を目で確かめるためだけの入口。読み込んだらすぐ親指シフトで始め、window.__alley から疑似の打鍵を流せる。
 //   URL に demo が無いときは一切走らない。
@@ -25,7 +30,7 @@ import { WORDS } from '../game/words.js';
 import { keyFor } from '../game/engine.js';
 import { createAlley } from './engine.js';
 import { WAVES, ADVANCE_MS, GAUGE_MAX } from './plan.js';
-import { createStage, STOP_STEP } from './stage.js';
+import { createStage, STOP_STEP, QUALITY } from './stage.js';
 import { createZombies } from './zombies.js';
 import { createAlleySfx } from './sfx.js';
 
@@ -46,6 +51,7 @@ const DEMO = params.get('demo');
 
 const el = {
   view: $('view'), labels: $('labels'), hurt: $('hurt'), hud: $('hud'), hudLife: $('hudLife'), hudGauge: $('hudGauge'),
+  qualityPick: $('qualityPick'), fpsPick: $('fpsPick'), soundPick: $('soundPick'),
   hudWave: $('hudWave'), hudScore: $('hudScore'), cue: $('cue'), imeWarn: $('imeWarn'),
   scLoading: $('scLoading'), loadText: $('loadText'), scTitle: $('scTitle'), inputPick: $('inputPick'), btnStart: $('btnStart'),
   credit: $('credit'), scResult: $('scResult'), resTitle: $('resTitle'), resScore: $('resScore'), resRows: $('resRows'),
@@ -80,6 +86,30 @@ function saveInput(v) {
 }
 let inputMode = DEMO ? 'nicola' : loadInput();
 
+// 画質とフレームレート（上の «画質とフレームレート»）
+const VIEW_KEY = 'oyayubi-dojo:alley-view:v1';
+const FPS_CAPS = { 30: '30', 60: '60', 0: '上限なし' };
+const IDLE_FPS = 20;
+function loadView() {
+  const v = { quality: 'mid', fps: 60 };
+  try {
+    const got = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null');
+    if (got && QUALITY[got.quality]) v.quality = got.quality;
+    if (got && String(got.fps) in FPS_CAPS) v.fps = Number(got.fps);
+  } catch {
+    /* 壊れた値は捨てて既定で遊ぶ（覚えた好みが読めないだけで、遊ぶのに困らない） */
+  }
+  return v;
+}
+function saveView() {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+  } catch {
+    /* 覚えられなくても、この回はその設定で遊べる */
+  }
+}
+const view = loadView();
+
 const PLACE = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
 
 // ---------------------------------------------------------------- 状態
@@ -112,6 +142,31 @@ function paintInputPick() {
   for (const b of el.inputPick.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.input === inputMode));
 }
 
+function paintSoundPick() {
+  for (const b of el.soundPick.querySelectorAll('button')) b.setAttribute('aria-checked', String((b.dataset.sound === 'on') === sfx.on));
+}
+
+function paintViewPick() {
+  for (const b of el.qualityPick.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.quality === view.quality));
+  for (const b of el.fpsPick.querySelectorAll('button')) b.setAttribute('aria-checked', String(Number(b.dataset.fps) === view.fps));
+}
+
+// 選ぶボタンは QUALITY と FPS_CAPS から作る（選べる値と覚える値を一か所にする）
+el.qualityPick.replaceChildren(...Object.entries(QUALITY).map(([k, q]) => {
+  const b = h('button', null, q.label);
+  Object.assign(b, { type: 'button' });
+  b.dataset.quality = k;
+  b.setAttribute('role', 'radio');
+  return b;
+}));
+el.fpsPick.replaceChildren(...[30, 60, 0].map((n) => {
+  const b = h('button', null, FPS_CAPS[n]);
+  Object.assign(b, { type: 'button' });
+  b.dataset.fps = String(n);
+  b.setAttribute('role', 'radio');
+  return b;
+}));
+
 function buildNicola() {
   return createNicola({
     layout,
@@ -132,6 +187,8 @@ function buildNicola() {
 
 function begin() {
   sfx.prime();
+  painAt.clear();
+  moanAt.clear();
   clearTimeout(endTimer);
   playInput = inputMode;
   game = createAlley({ words: WORDS, rng: Math.random });
@@ -193,14 +250,35 @@ function cue(text, ms = 1400) {
   cue.timer = setTimeout(() => { el.cue.hidden = true; }, ms);
 }
 
+// 撃たれたゾンビがうめく間隔の下限（ms）。毎発うめくと声が途切れなく続いてうるさい
+const PAIN_GAP = 650;
+const painAt = new Map();   // ゾンビ id → 最後にうめいた時刻
+const moanAt = new Map();   // ゾンビ id → 次に迫りながらうめく時刻
+
 function handle(events, t) {
   if (!events.length) return;
   zombies.handle(events, t);
   for (const e of events) {
-    if (e.type === 'hit') sfx.shot();
-    else if (e.type === 'miss') sfx.dry();
-    else if (e.type === 'kill') {
-      sfx.kill();
+    const pos = e.id != null ? zombies.where(e.id) : null;
+    if (e.type === 'hit') {
+      sfx.shot();
+      if (pos) {
+        sfx.impact(pos);
+        if (!e.done && t - (painAt.get(e.id) ?? -1e9) > PAIN_GAP && Math.random() < 0.45) {
+          painAt.set(e.id, t);
+          sfx.pain(pos);
+        }
+      }
+    } else if (e.type === 'miss') sfx.dry();
+    else if (e.type === 'attack') {
+      if (pos) sfx.attack(pos);
+    } else if (e.type === 'warn') {
+      // 攻撃の手前まで来た。すぐうめかせて、近いことを耳でも知らせる
+      if (pos) { sfx.moan(pos); moanAt.set(e.id, t + 2500 + Math.random() * 2500); }
+    } else if (e.type === 'kill') {
+      if (pos) sfx.kill(pos);
+      moanAt.delete(e.id);
+      painAt.delete(e.id);
       if (e.healed) sfx.heal();
       pop(e);
       if (romajiTarget === e.id) { romajiTarget = null; romaji?.reset(); }
@@ -216,6 +294,7 @@ function handle(events, t) {
       cue(e.index === WAVES.length - 1 ? '最後の場所' : `${PLACE[e.index]}つ目の場所`);
     } else if (e.type === 'advance') {
       stage.walkTo(e.to, t, ADVANCE_MS);
+      sfx.steps(ADVANCE_MS);
     } else if (e.type === 'release') {
       romajiTarget = null;
       romaji?.reset();
@@ -284,7 +363,9 @@ function romajiLine(z) {
 function paintTags(state) {
   const W = innerWidth, H = innerHeight;
   const seen = new Set();
-  const placed = [];   // この描画で置いた札の箱。重なったら上へずらす
+  // 先に中身と見た目の印を全部書き、次に大きさを全部読み、最後に位置を書く。
+  // 書いては読むを札ごとに繰り返すと、そのたびにブラウザが配置を計算し直す
+  const live = [];
   for (const z of [...state.zombies].sort((a, b) => b.p - a.p)) {
     if (z.state === 'dead') continue;
     seen.add(z.id);
@@ -311,10 +392,15 @@ function paintTags(state) {
     const at = zombies.labelAt(z.id, W, H);
     if (!at) { tag.node.style.visibility = 'hidden'; continue; }
     tag.node.style.visibility = '';
+    live.push({ tag, at, locked });
+  }
+  for (const it of live) { it.w = it.tag.node.offsetWidth; it.h = it.tag.node.offsetHeight; }
+  const placed = [];   // この描画で置いた札の箱。重なったら上へずらす
+  for (const { tag, at, locked, w: w0, h: h0 } of live) {
     // 近いほど大きく、手前に
     const s = Math.min(1.15, Math.max(0.72, 1.3 - at.d * 0.06));
     // 札どうしが重なったら、遠い方を上へずらす（近い順に置く）
-    const w = tag.node.offsetWidth * s, hh = tag.node.offsetHeight * s;
+    const w = w0 * s, hh = h0 * s;
     let y = at.y;
     for (const b of placed.filter((p) => Math.abs(p.x - at.x) < (p.w + w) / 2 + 6)) {
       if (y > b.y - b.h - 6 && y - hh < b.y + 6) y = b.y - b.h - 6;
@@ -343,8 +429,28 @@ function paintHud(state) {
   el.hudScore.textContent = state.score.toLocaleString('ja-JP');
 }
 
+/** 立っているゾンビが、数秒おきに迫りながらうめく。出てきてすぐにも一度 */
+function moans(t) {
+  const ids = zombies.standing();
+  for (const id of ids) {
+    const next = moanAt.get(id);
+    if (next == null) { moanAt.set(id, t + 300 + Math.random() * 1500); continue; }
+    if (t < next) continue;
+    const pos = zombies.where(id);
+    if (pos) sfx.moan(pos);
+    moanAt.set(id, t + 4500 + Math.random() * 5500);
+  }
+  for (const id of moanAt.keys()) if (!ids.includes(id)) moanAt.delete(id);
+}
+
+let lastDraw = 0;
 function frame() {
+  requestAnimationFrame(frame);
   const t = performance.now();
+  // 上限より早く来たフレームは飛ばす。1ms の余裕は、画面の書き換えの間隔の揺れで一つおきに落ちないため
+  const cap = screen === 'play' ? view.fps : IDLE_FPS;
+  if (cap && t - lastDraw < 1000 / cap - 1) return;
+  lastDraw = t;
   const dt = Math.min(0.05, (t - (lastT || t)) / 1000);
   lastT = t;
   if (game && screen === 'play') {
@@ -352,6 +458,7 @@ function frame() {
     if (game) {
       const st = game.state;
       zombies.update(st, dt, t);
+      moans(t);
       paintTags(st);
       paintHud(st);
     }
@@ -359,7 +466,6 @@ function frame() {
     zombies.update({ zombies: [] }, dt, t);
   }
   stage?.render(t);
-  requestAnimationFrame(frame);
 }
 
 // ---------------------------------------------------------------- 打鍵の受け取り
@@ -415,6 +521,32 @@ el.inputPick.addEventListener('click', (e) => {
   saveInput(inputMode);
   paintInputPick();
 });
+el.qualityPick.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-quality]');
+  if (!b) return;
+  view.quality = b.dataset.quality;
+  saveView();
+  paintViewPick();
+  stage?.setQuality(view.quality);
+});
+el.fpsPick.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-fps]');
+  if (!b) return;
+  view.fps = Number(b.dataset.fps);
+  saveView();
+  paintViewPick();
+});
+el.soundPick.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-sound]');
+  if (!b) return;
+  // 読み込みに失敗したら、その知らせを出す（黙って鳴らないままにしない）
+  sfx.setOn(b.dataset.sound === 'on').then(paintSoundPick, (err) => {
+    el.soundPick.title = `効果音を読み込めませんでした（${err.message}）`;
+    paintSoundPick();
+    throw err;
+  });
+  paintSoundPick();
+});
 el.btnStart.addEventListener('click', begin);
 el.btnAgain.addEventListener('click', begin);
 el.btnBack.addEventListener('click', toTitle);
@@ -435,16 +567,28 @@ const ZOMBIE_CREDITS = [
   el.credit.replaceChildren(
     'ゾンビ：', ...zs,
     h('br'), 'ゾンビは Sketchfab の ', link('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'), '（動きを付け替え、画像を縮めた）　舞台：Poly Haven（CC0）　動き：Quaternius（CC0）　', link('素材の一覧', 'assets/3d/CREDITS.md'),
+    '　', link('効果音：OpenGameArt（CC0）', 'assets/audio/CREDITS.md'),
   );
 }
+if (!sfx.available) {
+  el.soundPick.replaceChildren(h('span', 'a-view-set__k', 'この環境では鳴りません'));
+}
 paintInputPick();
+paintViewPick();
+paintSoundPick();
 requestAnimationFrame(frame);
 try {
-  stage = await createStage(el.view, { stops: WAVES.length });
+  // ?demo のときだけ、画質とフレームレートを ?quality=high&fps=0 のように URL で決められる（測り比べるため）
+  if (DEMO && params.get('quality')) view.quality = params.get('quality');
+  if (DEMO && params.has('fps')) view.fps = Number(params.get('fps'));
+  const sfxLoading = sfx.load();
+  stage = await createStage(el.view, { stops: WAVES.length, quality: view.quality });
   el.loadText.textContent = 'ゾンビを呼んでいます';
   // ?demo のときだけ、出す模型を ?zombie=ghoul,pale のように絞れる（一体ずつ目で確かめるため）
   const only = DEMO && params.get('zombie');
   zombies = await createZombies(stage, only ? { models: only.split(',') } : {});
+  el.loadText.textContent = '音を用意しています';
+  await sfxLoading;
   stage.jumpTo(0);
 } catch (e) {
   el.loadText.textContent = `読み込めませんでした（${e.message}）`;
@@ -456,6 +600,7 @@ if (DEMO) {
   window.__alley = {
     get game() { return game; },
     get zombies() { return zombies; },
+    get stage() { return stage; },
     typeNext(offsetMs = -6) {
       const st = game.state;
       const z = st.zombies.find((x) => x.id === st.lockId) ?? st.zombies.filter((x) => x.state !== 'dead').sort((a, b) => b.p - a.p)[0];

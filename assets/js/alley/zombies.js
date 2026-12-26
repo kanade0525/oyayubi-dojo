@@ -49,8 +49,25 @@ export async function createZombies(stage, { models = MODELS } = {}) {
   // 出る順。続けて同じ模型が出ないよう、読み込んだ順に回す（始まりの位置だけ毎回変える）
   const kindOffset = Math.floor(Math.random() * kinds.length);
 
-  const { scene, camera } = stage;
+  const { scene, camera, renderer } = stage;
   const views = new Map();
+
+  // 初めて出た模型の描き方（シェーダー）と画像の用意で 0.3〜0.8 秒止まっていたので、読み込みのうちに済ませる
+  const warm = kinds.map((k) => {
+    const o = cloneSkinned(k.scene);
+    o.position.set(0, -50, 0);
+    scene.add(o);
+    return o;
+  });
+  await renderer.compileAsync(scene, camera);
+  for (const o of warm) {
+    o.traverse((m) => {
+      for (const mat of m.material ? [].concat(m.material) : []) {
+        for (const v of Object.values(mat)) if (v?.isTexture) renderer.initTexture(v);
+      }
+    });
+    scene.remove(o);
+  }
   let baseZ = 0;          // いま戦っている場所の z
 
   // 撃ったときの閃光。カメラのすぐ前に置いた点光源を一瞬だけ灯す（路地が銃火で照らされる）
@@ -200,6 +217,18 @@ export async function createZombies(stage, { models = MODELS } = {}) {
         if (pPos[k * 3 + 1] < 0.005) { pPos[k * 3 + 1] = 0.005; pVel.fill(0, k * 3, k * 3 + 3); }
       }
       pGeo.attributes.position.needsUpdate = true;
+    },
+
+    /** 音を置く位置。x = カメラから見た横（m）、d = 前への距離（m）。まだ絵が無ければ null */
+    where(id) {
+      const v = views.get(id);
+      if (!v) return null;
+      return { x: v.obj.position.x - camera.position.x, d: v.shownD };
+    },
+
+    /** いま立っている（倒れていない）ゾンビの id */
+    standing() {
+      return [...views.values()].filter((v) => v.state !== 'dead').map((v) => v.id);
     },
 
     /** 確かめ用（main.js の ?demo のときだけ外へ出す）。いま出ている絵の位置 */

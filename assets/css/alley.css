@@ -108,6 +108,9 @@ button { font: inherit; color: inherit; }
 .a-pick { display: inline-flex; border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; overflow: hidden; }
 .a-pick button { background: transparent; border: 0; padding: 0.5em 1.3em; cursor: pointer; color: var(--dim); }
 .a-pick button[aria-checked="true"] { background: rgba(255, 255, 255, 0.14); color: var(--fg); }
+.a-pick--s button { padding: 0.35em 1em; font-size: 0.9rem; }
+.a-view-set { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; justify-content: center; color: var(--dim); font-size: 0.9rem; }
+.a-view-set__k + .a-pick { margin-right: 1rem; }
 .a-start {
   background: #8a1d17; border: 0; border-radius: 6px; padding: 0.55em 1.8em; font-size: 1.4rem; cursor: pointer;
 }

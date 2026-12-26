@@ -118,7 +118,7 @@ button { font: inherit; color: inherit; }
 .a-rules .a-key { margin: 0 0.2em; color: var(--fg); }
 .a-links { display: flex; gap: 1.6rem; margin: 0.4rem 0 0; }
 .a-links a { color: var(--dim); }
-.a-credit { position: fixed; bottom: 0.6rem; left: 0; right: 0; margin: 0; font-size: 0.75rem; color: rgba(236, 230, 218, 0.45); }
+.a-credit { position: fixed; bottom: 0.6rem; left: 0; right: 0; margin: 0; padding: 0 2rem; line-height: 1.7; font-size: 0.75rem; color: rgba(236, 230, 218, 0.45); }
 .a-credit a { color: inherit; }
 .a-total { margin: 0; font-size: 3.4rem; }
 .a-rows { display: grid; grid-template-columns: auto auto; gap: 0.3rem 2rem; margin: 0; }

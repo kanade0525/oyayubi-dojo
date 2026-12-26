@@ -12,7 +12,7 @@ import * as THREE from '../../assets/vendor/three/three.module.js';
 import { GLTFLoader } from '../../assets/vendor/three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from '../../assets/vendor/three/addons/loaders/FBXLoader.js';
 import { GLTFExporter } from '../../assets/vendor/three/addons/exporters/GLTFExporter.js';
-import { boneMap, retarget, captureRest, toRest } from './retarget.js';
+import { boneMap, absentBones, retarget, captureRest, toRest } from './retarget.js';
 
 const q = new URLSearchParams(location.search);
 const log = (...a) => console.log(...a);
@@ -30,16 +30,15 @@ const CLIPS = [
 
 // モデルごとの下ごしらえ。配布物の質感が使えないときに、ここで差し替える
 const PRESETS = {
-  // Male City Zombie（OpenGameArt・CC0）。同梱の質感の画像は焼き方が崩れていて使えない
-  // （引き伸ばされた色の破片になっている）ので、服と肌を単色の質感に替える。仮置き用
-  mcz(obj) {
-    const cloth = new THREE.MeshStandardMaterial({ name: 'cloth', color: 0x2e2c29, roughness: 0.92 });
-    const skin = new THREE.MeshStandardMaterial({ name: 'skin', color: 0x8b8a7a, roughness: 0.62 });
-    const dark = new THREE.MeshStandardMaterial({ name: 'dark', color: 0x1a1414, roughness: 0.7 });
+  // «Zombie Walk Test»（Sketchfab・OSCAR CREATIVO）。質感が KHR_materials_pbrSpecularGlossiness で書かれていて、
+  // three.js はこの拡張を読まない（r147 で外した）ので白くなる。色の画像を付け直し、粗さは画像の光沢から決めず一律にする
+  async specgloss(obj, base) {
+    const tex = await new THREE.TextureLoader().loadAsync(`${base}textures/Scene_-_Root_diffuse.png`);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = false;   // glTF の画像の向き
     obj.traverse((o) => {
       if (!o.isMesh) return;
-      const ms = [].concat(o.material).map((m) => (/Outfit/i.test(m.name) ? cloth : /Body/i.test(m.name) ? skin : dark));
-      o.material = ms.length === 1 ? ms[0] : ms;
+      for (const m of [].concat(o.material)) { m.map = tex; m.color.set(0xffffff); m.roughness = 0.78; m.metalness = 0; m.needsUpdate = true; }
     });
   },
 };
@@ -79,21 +78,16 @@ async function main() {
   const preset = q.get('preset');
   if (preset) {
     if (!PRESETS[preset]) throw new Error(`下ごしらえ ${preset} が無い`);
-    PRESETS[preset](root);
+    await PRESETS[preset](root, src.replace(/[^/]*$/, ''));
   }
   const mesh = skinnedOf(root);
   captureRest(mesh.skeleton);
   root.updateMatrixWorld(true);
-  // 身長を揃え、足を床（y=0）に置く。休みの姿勢で測る
-  const box = new THREE.Box3().setFromObject(root);
-  root.scale.multiplyScalar(height / (box.max.y - box.min.y));
-  root.updateMatrixWorld(true);
-  root.position.y -= new THREE.Box3().setFromObject(root).min.y;
-  root.updateMatrixWorld(true);
 
   const map = boneMap(mesh.skeleton, scheme);
   const need = Object.keys(libs.ual2.map);
-  const missing = need.filter((c) => !map[c] && !/Hand(Thumb|Index|Middle|Ring|Pinky)/.test(c));
+  const absent = new Set(absentBones(scheme));
+  const missing = need.filter((c) => !map[c] && !absent.has(c) && !/Hand(Thumb|Index|Middle|Ring|Pinky)/.test(c));
   if (missing.length) throw new Error(`モデルの骨に当たらない: ${missing.join(', ')}`);
   log('mapped', Object.keys(map).length, '/', need.length);
 
@@ -107,8 +101,41 @@ async function main() {
   toRest(mesh.skeleton);
   log('clips', clips.map((c) => `${c.name}:${c.duration.toFixed(2)}`).join(' '));
 
+  // 身長を揃え、足を床（y=0）に置く。モデルの休みの姿勢はかがんでいることがある（«Zombie Hazmat»）ので、
+  // 動きの集の休みの姿勢（まっすぐ立った姿）をそのまま移した姿で測る。動きは骨の回転と腰の親の座標なので、
+  // 焼いた後に根元を縮めても崩れない
+  const stand = retarget(libs.ual2, dst, new THREE.AnimationClip('stand', 0.1, []), { name: 'stand' });
+  const mx = new THREE.AnimationMixer(root);
+  mx.clipAction(stand).play();
+  mx.setTime(0.05);
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root, true);
+  log('stand height (raw)', (box.max.y - box.min.y).toFixed(3), 'rest-pose height', new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y.toFixed(3));
+  root.scale.multiplyScalar(height / (box.max.y - box.min.y));
+  root.updateMatrixWorld(true);
+  root.position.y -= new THREE.Box3().setFromObject(root, true).min.y;
+  mx.stopAllAction(); mx.uncacheRoot(root);
+  toRest(mesh.skeleton);
+  root.updateMatrixWorld(true);
+
+  // 画像は 1024 px まで縮めて JPEG にする（配布物は 2048〜4096 の PNG で、一体 50MB を越えるものがある）。
+  // 透ける質感（髪など）の色の画像だけは透明が要るので PNG のまま
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) {
+      const clear = m.transparent || m.alphaTest > 0;
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) {
+        if (m[k]) m[k].userData.mimeType = k === 'map' && clear ? 'image/png' : 'image/jpeg';
+      }
+    }
+  });
+
+  // ゲームが札を出す頭と、血が出る胸の骨の名前を書いておく（glTF の extras に入る）。
+  // 骨の名前は模型ごとに違い（mixamorigHead_06・Base_HumanHead_09・Head_Armature）、ゲームの側では当てられないため
+  root.userData.alley = { head: map.Head.name, chest: (map.Spine2 ?? map.Spine).name };
+
   // 配布物に付いていた動き（あれば）は捨てる。出所の確かめられない動きを混ぜないため
-  const glb = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: true });
+  const glb = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: true, maxTextureSize: 1024 });
   const bytes = new Uint8Array(glb);
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

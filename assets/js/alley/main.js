@@ -421,13 +421,30 @@ el.btnBack.addEventListener('click', toTitle);
 
 // ---------------------------------------------------------------- 読み込み
 
-el.credit.textContent = '素材：Poly Haven（CC0）・Quaternius の動きの集（CC0）・Male City Zombie（OpenGameArt, CC0）。一覧は assets/3d/CREDITS.md';
+// CC BY 4.0 の模型は、題・作者・元の場所・ライセンス・手を加えたことを出す決まり（assets/3d/CREDITS.md に全部ある）
+const ZOMBIE_CREDITS = [
+  ['Zombie Hazmat', 'LxNazarov', 'https://sketchfab.com/3d-models/zombie-hazmat-49b3b4307f6a4d2386fdb02354158d04'],
+  ['.fuse female zombie 1', 'Leonardo Carvalho', 'https://sketchfab.com/3d-models/fuse-female-zombie-1-98415df5d3124381a46ccef5c2e02b71'],
+  ['Zombie', 'pxltiger', 'https://sketchfab.com/3d-models/zombie-73ef58af341e46afba1da53366ed79cf'],
+  ['Possessed undead', 'giantSwing', 'https://sketchfab.com/3d-models/possessed-undead-7394bdf26d664810b42b83153411cf74'],
+  ['Zombie Walk Test', 'OSCAR CREATIVO', 'https://sketchfab.com/3d-models/zombie-walk-test-165fd9342c364216bfdd8c2f1102223c'],
+];
+{
+  const link = (text, href) => Object.assign(h('a', null, text), { href, rel: 'noopener' });
+  const zs = ZOMBIE_CREDITS.flatMap(([title, by, href], i) => [i ? '・' : '', link(`«${title}» ${by}`, href)]);
+  el.credit.replaceChildren(
+    'ゾンビ：', ...zs,
+    h('br'), 'ゾンビは Sketchfab の ', link('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'), '（動きを付け替え、画像を縮めた）　舞台：Poly Haven（CC0）　動き：Quaternius（CC0）　', link('素材の一覧', 'assets/3d/CREDITS.md'),
+  );
+}
 paintInputPick();
 requestAnimationFrame(frame);
 try {
   stage = await createStage(el.view, { stops: WAVES.length });
   el.loadText.textContent = 'ゾンビを呼んでいます';
-  zombies = await createZombies(stage);
+  // ?demo のときだけ、出す模型を ?zombie=ghoul,pale のように絞れる（一体ずつ目で確かめるため）
+  const only = DEMO && params.get('zombie');
+  zombies = await createZombies(stage, only ? { models: only.split(',') } : {});
   stage.jumpTo(0);
 } catch (e) {
   el.loadText.textContent = `読み込めませんでした（${e.message}）`;
@@ -438,6 +455,7 @@ if (DEMO) {
   // 疑似の打鍵。狙っているゾンビ（無ければ一番近いもの）の次の字を、その字のキーで打ったことにする
   window.__alley = {
     get game() { return game; },
+    get zombies() { return zombies; },
     typeNext(offsetMs = -6) {
       const st = game.state;
       const z = st.zombies.find((x) => x.id === st.lockId) ?? st.zombies.filter((x) => x.state !== 'dead').sort((a, b) => b.p - a.p)[0];

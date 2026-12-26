@@ -40,6 +40,23 @@ export const CANON = (() => {
       for (const k of [1, 2, 3]) c[`${M}Hand${f}${k}`] = { ue: `${uf}_0${k}_${u}`, rig: `DEF-${rf}.0${k}.${r}` };
     }
   }
+  // Sketchfab から落とした写実寄りのゾンビの骨組み（Mixamo 式でないもの）。名前は配布物の glTF のまま
+  //   biped … 3ds Max の Biped（«Zombie»・pxltiger）。右脚だけ «Leg» が抜けた名前になっている
+  //   undead … Blender で手で組んだ骨（«Possessed undead»・giantSwing）。背骨が 3 本で、腰の骨は Spine1。
+  //            正準名の Spine1 に当たる骨は無い（null）。無い骨はとばして、その先の骨で向きを測る
+  const biped = { Hips: 'Pelvis', Spine: 'Spine1', Spine1: 'Spine2', Spine2: 'Ribcage', Neck: 'Neck', Head: 'Head',
+    LeftShoulder: 'LArmCollarbone', LeftArm: 'LArmUpperarm', LeftForeArm: 'LArmForearm', LeftHand: 'LArmPalm',
+    LeftUpLeg: 'LLegThigh', LeftLeg: 'LLegCalf', LeftFoot: 'LLegFoot', LeftToeBase: 'LLegDigit11',
+    RightShoulder: 'RArmCollarbone', RightArm: 'RArmUpperarm', RightForeArm: 'RArmForearm', RightHand: 'RArmPalm',
+    RightUpLeg: 'RThigh', RightLeg: 'RCalf', RightFoot: 'RFoot', RightToeBase: 'RDigit11' };
+  for (const [k, v] of Object.entries(biped)) c[k].biped = `Base Human${v}`;
+  const undead = { Hips: 'Spine1', Spine: 'Spine2', Spine1: null, Spine2: 'Spine3', Neck: 'Neck', Head: 'Head' };
+  for (const [M, , r] of SIDES) Object.assign(undead, {
+    [`${M}Shoulder`]: `Shoulder.${r}`, [`${M}Arm`]: `Arm1.${r}`, [`${M}ForeArm`]: `Arm2.${r}`, [`${M}Hand`]: `Wrist.${r}`,
+    [`${M}UpLeg`]: `Leg1.${r}`, [`${M}Leg`]: `Leg2.${r}`, [`${M}Foot`]: `Foot1.${r}`, [`${M}ToeBase`]: `Foot2.${r}`,
+    [`${M}HandIndex1`]: `Index1.${r}`, [`${M}HandMiddle1`]: `Middle1.${r}`, [`${M}HandThumb1`]: `Thumb1.${r}`,
+  });
+  for (const [k, v] of Object.entries(undead)) c[k].undead = v == null ? null : `${v}_Armature`;
   return c;
 })();
 // 骨の向きを測る子（正準名）
@@ -49,22 +66,31 @@ for (const [M] of SIDES) {
   for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) { CHILD[`${M}Hand${f}1`] = `${M}Hand${f}2`; CHILD[`${M}Hand${f}2`] = `${M}Hand${f}3`; }
 }
 
-// 骨組みの中の骨を正準名で引く表を作る。scheme: 'ue' | 'rig' | 'mixamo'（接頭辞つきでも末尾で当てる）
+// Sketchfab の glTF は骨の名前の末尾に通し番号を付ける（mixamorig:Hips_01 など）。当てる前に外す
+const bare = (name) => name.replace(/_\d+$/, '');
+
+// 骨組みの中の骨を正準名で引く表を作る。scheme: 'ue' | 'rig' | 'biped' | 'undead' | 'mixamo'（接頭辞つきでも末尾で当てる）
 export function boneMap(skeleton, scheme) {
   const m = {};
-  const byName = new Map(skeleton.bones.map((b) => [b.name, b]));
+  const byName = new Map(skeleton.bones.map((b) => [bare(b.name), b]));
   for (const [canon, names] of Object.entries(CANON)) {
     if (scheme === 'mixamo') {
       // 末尾が正準名と一致する骨（mixamorig: などの接頭辞は問わない）。Spine と Spine1 のような重なりは末尾一致なら起きない
-      const hit = skeleton.bones.filter((b) => b.name.endsWith(canon)).sort((a, b) => a.name.length - b.name.length)[0];
+      const hit = skeleton.bones.filter((b) => bare(b.name).endsWith(canon)).sort((a, b) => a.name.length - b.name.length)[0];
       if (hit) m[canon] = hit;
     } else {
-      // GLTFLoader は名前の . : / [ ] を取り除く（PropertyBinding.sanitizeNodeName）ので、表の名前も同じ規則で整える
+      if (!(scheme in names)) continue;
+      if (names[scheme] == null) continue;   // その骨組みには無いと表に書いてある骨
+      // GLTFLoader は名前の . : / [ ] を取り除き、空白を _ にする（PropertyBinding.sanitizeNodeName）ので、表の名前も同じ規則で整える
       const b = byName.get(THREE.PropertyBinding.sanitizeNodeName(names[scheme]));
       if (b) m[canon] = b;
     }
   }
   return m;
+}
+// 表で «無い» と書いた骨（当たらなくても誤りでないもの）
+export function absentBones(scheme) {
+  return Object.entries(CANON).filter(([, n]) => scheme in n && n[scheme] == null).map(([c]) => c);
 }
 
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
@@ -85,7 +111,9 @@ function restInfo(root, skel, map) {
   toRest(skel); root.updateMatrixWorld(true);
   const info = {};
   for (const [c, b] of Object.entries(map)) {
-    const ch = map[CHILD[c]];
+    let k = CHILD[c];
+    while (k && !map[k]) k = CHILD[k];   // 間の骨が無い骨組みでは、その先の骨で向きを測る
+    const ch = k ? map[k] : null;
     info[c] = { q: worldQ(b), p: worldP(b), dir: ch ? worldP(ch).sub(worldP(b)).normalize() : null };
   }
   return info;
@@ -101,8 +129,10 @@ export function retarget(src, dst, clip, { fps = 30, name = clip.name, hipsScale
     const sd = sRest[c].dir, dd = dRest[c].dir;
     align[c] = sd && dd ? new THREE.Quaternion().setFromUnitVectors(dd, sd) : new THREE.Quaternion();
   }
-  // 骨の高さの比で腰の移動を縮める
-  const hs = hipsScale ?? (dRest.Hips.p.y - dst.root.getWorldPosition(_v).y) / Math.max(1e-6, sRest.Hips.p.y - src.root.getWorldPosition(_v2).y);
+  // 腰の高さの比で腰の移動を縮める。高さは足首の骨から測る（模型の原点が足元にあるとは限らない。
+  // «Possessed undead» は原点が腰の近くにあり、原点から測ると比がほぼ 0 になって、倒れても腰が下りなかった）
+  const hipH = (r) => r.Hips.p.y - (r.LeftFoot.p.y + r.RightFoot.p.y) / 2;
+  const hs = hipsScale ?? hipH(dRest) / Math.max(1e-6, hipH(sRest));
   const mixer = new THREE.AnimationMixer(src.root);
   const act = mixer.clipAction(clip); act.play();
   const n = Math.max(2, Math.round(clip.duration * fps) + 1);

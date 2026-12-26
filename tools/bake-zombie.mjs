@@ -5,7 +5,13 @@
  *
  * 使い方:
  *   node tools/bake-zombie.mjs <名前> <tools/bake/in/ からのモデルの場所> [preset=..] [scheme=..] [height=..]
- *   例) node tools/bake-zombie.mjs city tools/bake/in/mcz/InfectedCityMan.fbx preset=mcz
+ *   例) node tools/bake-zombie.mjs hazmat tools/bake/in/sf/zombie_hazmat/scene.gltf height=1.78
+ *   いまの 5 体の焼き方（模型は Sketchfab から落とした glTF の zip を tools/bake/in/sf/<名前>/ に展開したもの）:
+ *     hazmat … sf/zombie_hazmat/scene.gltf height=1.78
+ *     woman  … sf/fuse_female_zombie_1/scene.gltf height=1.63
+ *     ghoul  … sf/zombie/scene.gltf scheme=biped height=1.8
+ *     undead … sf/possessed_undead/scene.gltf scheme=undead height=1.82
+ *     pale   … sf/zombie_walk_test/scene.gltf preset=specgloss height=1.76
  *
  * 入力は tools/bake/in/ に置く（git には入れない）。
  *   - UAL2_Standard.glb … Quaternius «Universal Animation Library 2»（CC0）の Standard 版の Unreal-Godot/ にある glb
@@ -15,7 +21,7 @@
  *   - モデル本体。出所とライセンスは assets/3d/CREDITS.md に書く
  */
 import { spawn } from 'node:child_process';
-import { writeFileSync, mkdirSync, mkdtempSync, existsSync, readdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, mkdtempSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
 
@@ -28,6 +34,62 @@ if (!name || !model) {
 if (!existsSync(join(ROOT, model))) throw new Error(`モデルが無い: ${model}`);
 for (const f of ['UAL2_Standard.glb', 'AnimationLibrary_Godot_Standard.glb']) {
   if (!existsSync(join(ROOT, 'tools/bake/in', f))) throw new Error(`動きの集が無い: tools/bake/in/${f}（取り方はこのファイルの冒頭）`);
+}
+
+// glb に埋め込まれた画像を、glb の隣のファイル（<名前>/<番号>.jpg）に出す。
+// GLTFLoader は埋め込みの画像を blob: の URL で読む（ImageBitmapLoader なら fetch）。CSP の connect-src は
+// 'self' とランキング API だけで blob: を許していないので、埋め込みのままだと画像が読めない。
+// 別のファイルにすればサイトの中の URL なので、CSP を広げずに済む
+function splitImages(buf, name) {
+  if (buf.readUInt32LE(0) !== 0x46546c67) throw new Error('glb でない');
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
+  const binStart = 20 + jsonLen + 8;
+  const bin = buf.subarray(binStart, binStart + buf.readUInt32LE(20 + jsonLen));
+  const imageViews = new Set();
+  const images = [];
+  for (const [i, im] of (gltf.images || []).entries()) {
+    if (im.bufferView == null) continue;
+    const bv = gltf.bufferViews[im.bufferView];
+    const ext = im.mimeType === 'image/png' ? 'png' : im.mimeType === 'image/jpeg' ? 'jpg' : null;
+    if (!ext) throw new Error(`知らない画像の形式: ${im.mimeType}`);
+    const uri = `${name}/${i}.${ext}`;
+    images.push({ uri, bytes: Buffer.from(bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength)) });
+    imageViews.add(im.bufferView);
+    delete im.bufferView;
+    im.uri = uri;
+  }
+  // 画像の分を抜いて、残りの bufferView を詰め直す（4 バイト境界）
+  const keep = [];
+  const remap = new Map();
+  const parts = [];
+  let off = 0;
+  for (const [i, bv] of gltf.bufferViews.entries()) {
+    if (imageViews.has(i)) continue;
+    const pad = (4 - (off % 4)) % 4;
+    if (pad) { parts.push(Buffer.alloc(pad)); off += pad; }
+    parts.push(bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength));
+    remap.set(i, keep.length);
+    keep.push({ ...bv, byteOffset: off });
+    off += bv.byteLength;
+  }
+  gltf.bufferViews = keep;
+  for (const a of gltf.accessors || []) {
+    if (a.bufferView != null) a.bufferView = remap.get(a.bufferView);
+    if (a.sparse) { a.sparse.indices.bufferView = remap.get(a.sparse.indices.bufferView); a.sparse.values.bufferView = remap.get(a.sparse.values.bufferView); }
+  }
+  for (const v of [...(gltf.accessors || []).map((a) => a.bufferView), ...keep.map((b) => b.buffer)]) {
+    if (v === undefined) throw new Error('bufferView の付け替えに漏れがある');
+  }
+  const newBin = Buffer.concat([...parts, Buffer.alloc((4 - (off % 4)) % 4)]);
+  gltf.buffers = [{ byteLength: newBin.length }];
+  let js = Buffer.from(JSON.stringify(gltf), 'utf8');
+  js = Buffer.concat([js, Buffer.alloc((4 - (js.length % 4)) % 4, 0x20)]);
+  const head = Buffer.alloc(12);
+  head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(12 + 8 + js.length + 8 + newBin.length, 8);
+  const ch = (len, type) => { const b = Buffer.alloc(8); b.writeUInt32LE(len, 0); b.writeUInt32LE(type, 4); return b; };
+  return { glb: Buffer.concat([head, ch(js.length, 0x4e4f534a), js, ch(newBin.length, 0x004e4942), newBin]), images };
 }
 
 function findChrome() {
@@ -77,10 +139,14 @@ try {
   const err = await ev('window.__error || null');
   if (err) throw new Error(err);
   const b64 = await ev('window.__out');
-  const out = join(ROOT, 'assets/3d/zombies', `${name}.glb`);
-  mkdirSync(join(ROOT, 'assets/3d/zombies'), { recursive: true });
-  writeFileSync(out, Buffer.from(b64, 'base64'));
-  console.log(`書いた: ${relative(ROOT, out)}`);
+  const dir = join(ROOT, 'assets/3d/zombies');
+  mkdirSync(dir, { recursive: true });
+  const { glb, images } = splitImages(Buffer.from(b64, 'base64'), name);
+  rmSync(join(dir, name), { recursive: true, force: true });
+  if (images.length) mkdirSync(join(dir, name));
+  for (const im of images) writeFileSync(join(dir, im.uri), im.bytes);
+  writeFileSync(join(dir, `${name}.glb`), glb);
+  console.log(`書いた: assets/3d/zombies/${name}.glb（${glb.length} バイト）と画像 ${images.length} 枚（${images.reduce((a, b) => a + b.bytes.length, 0)} バイト）`);
   quit(0);
 } catch (e) {
   console.error('失敗:', e.message);

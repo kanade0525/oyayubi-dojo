@@ -3,15 +3,25 @@
 どれも配布元のライセンスのまま使っている。足すときはここに出所とライセンスを書く。
 CC-BY のものを足したら、alley.html のタイトル画面のクレジット（assets/js/alley/main.js の `el.credit`）にも作者名を出す。
 
-## ゾンビ
+## ゾンビ（Sketchfab。すべて CC BY 4.0）
 
-| ファイル | 元 | 作者 | ライセンス |
+CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）。作者名・元の場所・ライセンスを出せば、商用でも使える。
+alley.html のタイトル画面の下にも同じものを出している（assets/js/alley/main.js の `ZOMBIE_CREDITS`）。
+
+| ファイル | 題 | 作者 | 元の場所 |
 | --- | --- | --- | --- |
-| zombies/city.glb（形だけ） | [Male City Zombie](https://opengameart.org/content/male-city-zombie-ready-for-use-in-game-engines) | OpenGameArt の投稿者（ABJAD BIRTH の開発者） | CC0 |
+| zombies/hazmat.glb | Zombie Hazmat | LxNazarov | https://sketchfab.com/3d-models/zombie-hazmat-49b3b4307f6a4d2386fdb02354158d04 |
+| zombies/woman.glb | .fuse female zombie 1 | Leonardo Carvalho | https://sketchfab.com/3d-models/fuse-female-zombie-1-98415df5d3124381a46ccef5c2e02b71 |
+| zombies/ghoul.glb | Zombie | pxltiger | https://sketchfab.com/3d-models/zombie-73ef58af341e46afba1da53366ed79cf |
+| zombies/undead.glb | Possessed undead | giantSwing | https://sketchfab.com/3d-models/possessed-undead-7394bdf26d664810b42b83153411cf74 |
+| zombies/pale.glb | Zombie Walk Test | OSCAR CREATIVO | https://sketchfab.com/3d-models/zombie-walk-test-165fd9342c364216bfdd8c2f1102223c |
 
-- **仮置き。** 写実寄りのモデル（Sketchfab から選んだもの）に差し替える予定。
-- 同梱の質感の画像は焼き方が崩れていて使えないので、服と肌を単色の質感に替えている（tools/bake/bake.js の `PRESETS.mcz`）。
-- 同梱の動きは Mixamo のもの（骨の名前 `mixamorig:` と動きの名前で分かる）。Mixamo の動きは CC0 として配り直せないので**使わず捨てた**。
+手を加えたところ（どれも tools/bake-zombie.mjs で行う）:
+
+- 配布物に付いていた動きは捨て、下の CC0 の動きを付け替えた
+- 画像を 1024 px の JPEG に縮めた（透ける色の画像は PNG）。glb の隣の `zombies/<名前>/` に置く
+- 身長を揃えた
+- «Zombie Walk Test» は質感が three.js の読まない形式（KHR_materials_pbrSpecularGlossiness）なので、色の画像を付け直し、粗さを一律にした
 
 ## 動き（ゾンビに焼き込んだもの）
 

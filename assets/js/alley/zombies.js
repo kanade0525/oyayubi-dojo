@@ -21,17 +21,33 @@ const BASE = new URL('../../3d/zombies/', import.meta.url).href;
 const NATURAL_SPEED = 0.72;
 const NEED = ['walk', 'attack', 'hitChest', 'hitHead', 'death'];
 
-export async function createZombies(stage, { model = 'city' } = {}) {
-  const g = await new GLTFLoader().loadAsync(`${BASE}${model}.glb`);
+/** ゾンビの模型（assets/3d/zombies/<名前>.glb）。出所は assets/3d/CREDITS.md */
+export const MODELS = ['hazmat', 'woman', 'ghoul', 'undead', 'pale'];
+
+async function loadModel(name) {
+  const g = await new GLTFLoader().loadAsync(`${BASE}${name}.glb`);
   const clips = new Map(g.animations.map((c) => [c.name, c]));
-  for (const n of NEED) if (!clips.has(n)) throw new Error(`ゾンビの模型 ${model}.glb に動き «${n}» が無い（tools/bake-zombie.mjs で焼き直す）`);
+  for (const n of NEED) if (!clips.has(n)) throw new Error(`ゾンビの模型 ${name}.glb に動き «${n}» が無い（tools/bake-zombie.mjs で焼き直す）`);
   // 撃たれた動きは «足し算» にして、歩きや攻撃の上に重ねる
   const additive = new Map(['hitChest', 'hitHead'].map((n) => {
     const c = THREE.AnimationUtils.makeClipAdditive(clips.get(n).clone(), 0);
     c.name = `${n}+`;
     return [n, c];
   }));
-  g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  // 頭と胸の骨の名前は焼くときに書いてある（tools/bake/bake.js の userData.alley）
+  let bones = null;
+  g.scene.traverse((o) => {
+    if (o.userData.alley) bones = o.userData.alley;
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
+  });
+  if (!bones) throw new Error(`ゾンビの模型 ${name}.glb に頭と胸の骨の名前が無い（tools/bake-zombie.mjs で焼き直す）`);
+  return { name, scene: g.scene, clips, additive, bones };
+}
+
+export async function createZombies(stage, { models = MODELS } = {}) {
+  const kinds = await Promise.all(models.map(loadModel));
+  // 出る順。続けて同じ模型が出ないよう、読み込んだ順に回す（始まりの位置だけ毎回変える）
+  const kindOffset = Math.floor(Math.random() * kinds.length);
 
   const { scene, camera } = stage;
   const views = new Map();
@@ -63,14 +79,18 @@ export async function createZombies(stage, { model = 'city' } = {}) {
   }
 
   function make(z) {
-    const obj = cloneSkinned(g.scene);
+    const kind = kinds[(z.id + kindOffset) % kinds.length];
+    const { clips, additive } = kind;
+    const obj = cloneSkinned(kind.scene);
     obj.rotation.y = (Math.random() - 0.5) * 0.3;
     scene.add(obj);
     const mixer = new THREE.AnimationMixer(obj);
     const act = (name, { once = false, add = false } = {}) => {
       const a = mixer.clipAction(add ? additive.get(name) : clips.get(name));
       if (add) a.blendMode = THREE.AdditiveAnimationBlendMode;
-      if (once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      // 一度きりの動きは最後の形で止める。ただし «足し算» の被弾は止めない：止めると最後の形との差が
+      // ずっと足され続け、倒れた後も頭が 0.2m ほど浮いていた
+      if (once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = !add; }
       return a;
     };
     const actions = {
@@ -82,13 +102,10 @@ export async function createZombies(stage, { model = 'city' } = {}) {
     };
     actions.walk.time = Math.random() * clips.get('walk').duration;
     actions.walk.play();
-    let head = null, chest = null;
-    obj.traverse((o) => {
-      if (!o.isBone) return;
-      if (!head && /Head$/.test(o.name)) head = o;
-      if (!chest && /Spine2$/.test(o.name)) chest = o;
-    });
-    const v = { id: z.id, obj, mixer, actions, head, chest, shownD: SPAWN_D, state: 'walk', lane: z.lane, sinkAt: null, current: actions.walk };
+    const head = obj.getObjectByName(kind.bones.head);
+    const chest = obj.getObjectByName(kind.bones.chest);
+    if (!head?.isBone || !chest?.isBone) throw new Error(`${kind.name}.glb の頭か胸の骨（${kind.bones.head} / ${kind.bones.chest}）が見つからない`);
+    const v = { id: z.id, kind: kind.name, obj, mixer, actions, head, chest, shownD: SPAWN_D, state: 'walk', lane: z.lane, sinkAt: null, current: actions.walk };
     views.set(z.id, v);
     return v;
   }
@@ -120,6 +137,8 @@ export async function createZombies(stage, { model = 'city' } = {}) {
           flashAt = now;
         } else if (e.type === 'kill' && v) {
           to(v, 'death', 0.12);
+          v.actions.hitChest.fadeOut(0.15);
+          v.actions.hitHead.fadeOut(0.15);
           v.state = 'dead';
           v.head?.getWorldPosition(_v);
           splash(_v, 22);
@@ -181,6 +200,14 @@ export async function createZombies(stage, { model = 'city' } = {}) {
         if (pPos[k * 3 + 1] < 0.005) { pPos[k * 3 + 1] = 0.005; pVel.fill(0, k * 3, k * 3 + 3); }
       }
       pGeo.attributes.position.needsUpdate = true;
+    },
+
+    /** 確かめ用（main.js の ?demo のときだけ外へ出す）。いま出ている絵の位置 */
+    inspect() {
+      return [...views.values()].map((v) => {
+        v.head.getWorldPosition(_v);
+        return { id: v.id, kind: v.kind, state: v.state, obj: v.obj.position.toArray().map((n) => +n.toFixed(2)), head: _v.toArray().map((n) => +n.toFixed(2)) };
+      });
     },
 
     /** 語の札を出す画面上の位置（CSS ピクセル）。頭の少し上。カメラの後ろなら null */
